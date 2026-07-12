@@ -1,0 +1,146 @@
+// Towers and the Base (§6). Towers sit on fixed slots; placing/swapping is
+// free — power comes from level-point unlocks + currency activation.
+import { CONFIG } from "./config";
+import type { Enemy, Game, TowerInstance } from "./types";
+import { NODE_MAP, has, towerRangeMult, towerRateMult } from "./upgrades";
+import { TOWER_SLOTS, BASE_POS, PATH_LENGTH } from "./path";
+import { newBullet, launchFriendlyBoulder } from "./projectiles";
+
+/** Full ancestor chain of node ids for a tower variant ('proj'/'aoe' = base). */
+export function variantChain(variant: string): string[] {
+  if (variant === "proj" || variant === "aoe") return [];
+  const out: string[] = [];
+  let cur: string | null = variant;
+  while (cur && cur !== "towers.base") {
+    out.push(cur);
+    cur = NODE_MAP.get(cur)?.parent ?? null;
+  }
+  return out;
+}
+
+export const chainHas = (t: TowerInstance, frag: string) => variantChain(t.variant).some((id) => id.includes(frag));
+
+/** Variants of a type the player can place right now (activated nodes only). */
+export function placeableVariants(g: Game, type: "proj" | "aoe"): { variant: string; label: string }[] {
+  if (!has(g, "towers.base")) return [];
+  const out: { variant: string; label: string }[] = [{ variant: type, label: type === "proj" ? "Projectile" : "AoE" }];
+  for (const id of g.activated) {
+    if (id.startsWith(`towers.${type}.`)) out.push({ variant: id, label: NODE_MAP.get(id)!.name });
+  }
+  return out;
+}
+
+export function towerStats(g: Game, t: TowerInstance): { dmg: number; interval: number; range: number } {
+  const metaDmg = 1 + (g.meta.tiers["towerDmg"] ?? 0) * CONFIG.meta.upgrades.towerDmg.per;
+  if (t.type === "proj") {
+    const c = CONFIG.towers.proj;
+    let dmg = c.dmg * metaDmg;
+    let interval = c.fireInterval;
+    if (chainHas(t, "heavy")) { dmg *= CONFIG.towers.heavy.dmgMult; interval *= CONFIG.towers.heavy.intervalMult; }
+    return { dmg, interval: interval / towerRateMult(g), range: c.range * towerRangeMult(g) };
+  }
+  const c = CONFIG.towers.aoe;
+  return { dmg: c.dmg * metaDmg, interval: c.fireInterval / towerRateMult(g), range: c.range * towerRangeMult(g) };
+}
+
+export function slotPos(slot: number): { x: number; y: number } {
+  const [x, y] = TOWER_SLOTS[slot];
+  return { x, y };
+}
+
+/** Healer tower auras (used by troops for armor / crit-mark checks). */
+export function healerAurasAt(g: Game): { x: number; y: number; radius: number }[] {
+  const out: { x: number; y: number; radius: number }[] = [];
+  for (const t of g.towers) {
+    if (t && t.type === "aoe" && chainHas(t, "heal")) {
+      const p = slotPos(t.slot);
+      out.push({ x: p.x, y: p.y, radius: CONFIG.towers.healer.radius });
+    }
+  }
+  return out;
+}
+
+function pickTarget(g: Game, x: number, y: number, range: number): Enemy | null {
+  let best: Enemy | null = null;
+  let bestScore = -Infinity;
+  for (const e of g.enemies) {
+    if (e.dead) continue;
+    if (Math.hypot(e.x - x, e.y - y) > range + e.radius) continue;
+    // Tanks draw tower shots toward themselves (§8); otherwise closest-to-base.
+    const score = (e.effects.includes("tank") ? 1e6 : 0) + e.d;
+    if (score > bestScore) { bestScore = score; best = e; }
+  }
+  return best;
+}
+
+function fireTower(g: Game, t: TowerInstance): void {
+  const p = slotPos(t.slot);
+  const stats = towerStats(g, t);
+  const target = pickTarget(g, p.x, p.y, stats.range);
+  if (!target) return;
+  t.fireCd = stats.interval;
+
+  if (t.type === "proj") {
+    const crit = chainHas(t, "crit");
+    newBullet(g, p.x, p.y, target.id, {
+      dmg: stats.dmg,
+      source: "tower",
+      speed: 380,
+      critChance: crit ? CONFIG.towers.crit.chance : 0,
+      critMult: CONFIG.towers.crit.mult,
+      bounces: crit ? CONFIG.towers.crit.bounces : 0,
+      execute: chainHas(t, "exec"),
+      addVuln: chainHas(t, "heavy.vuln"),
+    });
+  } else {
+    const chain = chainHas(t, "chain");
+    newBullet(g, p.x, p.y, target.id, {
+      dmg: stats.dmg,
+      source: "tower",
+      speed: 300,
+      aoe: CONFIG.towers.aoe.radius,
+      chainType: chain ? (has(g, "towers.aoe.chain.full") ? "full" : "partial") : "none",
+    });
+  }
+}
+
+export function updateTowers(g: Game, dt: number): void {
+  for (const t of g.towers) {
+    if (!t) continue;
+    t.fireCd -= dt;
+
+    // Healer variant: heals troops in radius instead of attacking
+    if (t.type === "aoe" && chainHas(t, "heal")) {
+      const p = slotPos(t.slot);
+      for (const tr of g.troops) {
+        if (tr.hp > 0 && tr.hp < tr.maxHp && Math.hypot(tr.x - p.x, tr.y - p.y) <= CONFIG.towers.healer.radius) {
+          tr.hp = Math.min(tr.maxHp, tr.hp + CONFIG.towers.healer.healPerSec * dt);
+        }
+      }
+      continue;
+    }
+
+    // Friendly boulder launcher (Heavy 2a)
+    if (t.type === "proj" && chainHas(t, "boulder")) {
+      t.boulderCd -= dt;
+      if (t.boulderCd <= 0) {
+        t.boulderCd = CONFIG.towers.boulder.interval;
+        launchFriendlyBoulder(g);
+      }
+    }
+
+    if (t.fireCd <= 0) fireTower(g, t);
+  }
+
+  // The Base: a single non-evolving projectile tower at the end of the path.
+  // Inherits Range / Fire rate upgrades, has no tree, never changes type (§6).
+  g.baseFireCd -= dt;
+  if (g.baseFireCd <= 0) {
+    const range = CONFIG.base.range * towerRangeMult(g);
+    const target = pickTarget(g, BASE_POS.x, BASE_POS.y, range);
+    if (target) {
+      g.baseFireCd = CONFIG.base.fireInterval / towerRateMult(g);
+      newBullet(g, BASE_POS.x, BASE_POS.y - 10, target.id, { dmg: CONFIG.base.dmg, source: "base", speed: 380 });
+    }
+  }
+}

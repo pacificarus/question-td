@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Question TD</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="map-wrap">
+        <canvas id="map" width="940" height="620"></canvas>
+        <div id="tower-popup" class="hidden"></div>
+        <div id="draft-banner" class="hidden"></div>
+        <div id="left-panel" class="hidden"></div>
+      </div>
+      <div id="sidebar">
+        <div id="hud"></div>
+        <div id="timer-box">
+          <svg id="ring" viewBox="0 0 100 100" width="110" height="110">
+            <circle cx="50" cy="50" r="44" class="ring-bg" />
+            <circle cx="50" cy="50" r="44" class="ring-fg" id="ring-fg" transform="rotate(-90 50 50)" />
+            <text x="50" y="56" id="ring-time" text-anchor="middle">10</text>
+          </svg>
+          <div id="question-area">
+            <div id="question-text">--</div>
+            <input id="answer" type="text" inputmode="numeric" autocomplete="off" placeholder="answer + Enter" />
+            <div id="answer-feedback"></div>
+          </div>
+        </div>
+        <div id="toggle-row"></div>
+        <div id="slot-box" class="hidden"></div>
+        <div id="spawn-row"></div>
+        <div id="menu-buttons"></div>
+      </div>
+    </div>
+    <div id="overlay" class="hidden"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

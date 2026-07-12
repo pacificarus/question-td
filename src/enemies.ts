@@ -1,0 +1,245 @@
+// Enemy spawner (continuous stream, ramping rate), special-effect layering,
+// and per-frame enemy behavior: walking, fighting troops, piling at the base,
+// healer auras, boulder crushing, DoT/slow/chain bookkeeping (§8).
+import { CONFIG } from "./config";
+import type { Enemy, EnemyEffect, Game, Troop } from "./types";
+import { chance, clamp, lerp, pick, pickN, randInt, uid } from "./util";
+import { posAt, PATH_LENGTH } from "./path";
+import { damageEnemy, enemySpeed, killEnemy } from "./combat";
+import { damageTroop } from "./troops";
+
+export const SPECIAL_POOL: EnemyEffect[] = [
+  "shieldSlot", "shieldTroop", "shieldTower",
+  "fast", "split", "tank", "healer", "highDamage", "ranged", "boulder",
+];
+
+export const EFFECT_LABELS: Record<EnemyEffect, string> = {
+  shieldSlot: "Shielded (vs slots)",
+  shieldTroop: "Shielded (vs troops)",
+  shieldTower: "Shielded (vs towers)",
+  fast: "Fast",
+  split: "Split",
+  tank: "Tank",
+  healer: "Healer",
+  highDamage: "High-damage",
+  ranged: "Ranged",
+  boulder: "Boulder",
+};
+
+export function levelEnemyHp(level: number): number {
+  return CONFIG.enemies.baseHp * Math.pow(CONFIG.enemies.hpGrowthPerLevel, level - 1);
+}
+
+export function spawnEnemy(g: Game, effects: EnemyEffect[], opts: { d?: number; hp?: number; splitDepth?: number } = {}): Enemy {
+  const c = CONFIG.enemies;
+  let hp = opts.hp ?? levelEnemyHp(g.level);
+  let speed = c.speed;
+  let dmg = c.dmg;
+  let radius = c.radius;
+  if (effects.includes("fast")) { hp *= c.fast.hpMult; speed *= c.fast.speedMult; }
+  if (effects.includes("tank")) { hp *= c.tank.hpMult; speed *= c.tank.speedMult; }
+  if (effects.includes("highDamage")) dmg *= c.highDamage.dmgMult;
+  if (effects.includes("ranged")) dmg *= c.ranged.dmgMult;
+  if (effects.includes("boulder")) { hp *= c.boulder.hpMult; speed = c.speed; radius = c.boulder.radius; }
+  const d = opts.d ?? 0;
+  const pos = posAt(d);
+  const e: Enemy = {
+    id: uid(), dead: false, effects, hp, maxHp: hp, radius, speed, d,
+    x: pos.x, y: pos.y, state: "walk", atkCd: c.atkInterval, dmg,
+    slowStacks: 0, slowT: 0, dots: [], vulnStacks: 0, fastMarkT: 0, critMarkT: 0,
+    chainId: 0, splitDepth: opts.splitDepth ?? (effects.includes("split") ? c.split.maxDepth : 0),
+    healCd: 1, blockedBy: null, standoffWith: null,
+  };
+  g.enemies.push(e);
+  return e;
+}
+
+export function spawnSplitChildren(g: Game, parent: Enemy): void {
+  const c = CONFIG.enemies.split;
+  for (let i = 0; i < c.children; i++) {
+    spawnEnemy(g, parent.effects, {
+      d: Math.max(0, parent.d - 6 + i * 12),
+      hp: parent.maxHp * c.childHpFrac,
+      splitDepth: parent.splitDepth - 1,
+    });
+  }
+}
+
+function specialChance(g: Game): number {
+  const c = CONFIG.enemies;
+  const t = clamp((g.time - CONFIG.level.specialsStartSec) / (g.duration - CONFIG.level.specialsStartSec), 0, 1);
+  return lerp(c.specialChanceStart, c.specialChanceEnd, t);
+}
+
+function rollEffects(g: Game): EnemyEffect[] {
+  if (g.time < CONFIG.level.specialsStartSec || g.draftPool.length === 0) return [];
+  if (!chance(specialChance(g))) return [];
+  const p = clamp((g.time - CONFIG.level.specialsStartSec) / (g.duration - CONFIG.level.specialsStartSec), 0, 1);
+  // Effect layering ramps with level progress; the final enemies of a level
+  // carry ALL drafted effects simultaneously.
+  if (p > 0.92) return [...g.draftPool];
+  const maxK = 1 + Math.floor(Math.pow(p, CONFIG.enemies.layerRampPow) * (g.draftPool.length - 1) + 0.5);
+  const k = randInt(1, Math.max(1, Math.min(maxK, g.draftPool.length)));
+  return pickN(g.draftPool, k);
+}
+
+function groupSize(effects: EnemyEffect[]): number {
+  const c = CONFIG.enemies;
+  const shields = effects.filter((e) => e.startsWith("shield")).length;
+  const has = (e: EnemyEffect) => effects.includes(e);
+  if (has("boulder")) return 1;
+  if (has("fast") && !has("split") && !has("tank") && shields === 0) return randInt(c.fast.groupMin, c.fast.groupMax);
+  if (has("split")) return Math.max(1, c.split.group - shields - (has("tank") ? 1 : 0));
+  if (has("tank")) return Math.max(1, 2 - shields - 1);
+  return 1;
+}
+
+export function updateSpawner(g: Game, dt: number): void {
+  if (g.spawnerStopped) return;
+  if (g.time >= g.duration) {
+    g.spawnerStopped = true; // round timer ended: the spawner stops (§2)
+    return;
+  }
+  g.spawnCd -= dt;
+  if (g.spawnCd > 0) return;
+  const c = CONFIG.enemies;
+  const interval = lerp(c.spawnIntervalStart, c.spawnIntervalEnd, g.time / g.duration);
+  g.spawnCd = interval;
+  const effects = rollEffects(g);
+  const n = effects.length > 0 ? groupSize(effects) : 1;
+  for (let i = 0; i < n; i++) spawnEnemy(g, effects, { d: -i * 26 });
+}
+
+// ---------------------------------------------------------------------------
+
+function nearestTroopInRange(g: Game, e: Enemy, range: number): Troop | null {
+  let best: Troop | null = null;
+  let bestDist = range;
+  const preferAggro = g.activated.has("troops.health.aggro");
+  for (const t of g.troops) {
+    if (t.hp <= 0) continue;
+    const dd = Math.abs(t.d - e.d);
+    if (dd <= range) {
+      if (preferAggro && t.kind === "health" && (!best || best.kind !== "health")) { best = t; bestDist = dd; continue; }
+      if (dd < bestDist && (!best || !(preferAggro && best.kind === "health"))) { best = t; bestDist = dd; }
+    }
+  }
+  return best;
+}
+
+export function updateEnemies(g: Game, dt: number): void {
+  const c = CONFIG.enemies;
+  const baseContact = PATH_LENGTH - 8;
+
+  for (const e of g.enemies) {
+    if (e.dead) continue;
+
+    // Timers
+    if (e.slowT > 0) { e.slowT -= dt; if (e.slowT <= 0) e.slowStacks = 0; }
+    if (e.fastMarkT > 0) e.fastMarkT -= dt;
+    if (e.critMarkT > 0) e.critMarkT -= dt;
+
+    // DoT stacks (slot DoT symbol). "More damage per stack" adds bonus dps per
+    // active stack; that bonus triggers no on-hit effects (fromDot).
+    if (e.dots.length > 0) {
+      let dps = 0;
+      for (const s of e.dots) { s.t -= dt; dps += s.dps; }
+      if (g.activated.has("slots.r5.dot.stack")) dps += e.dots.length * CONFIG.slots.dotPerStackBonus * e.dots.length;
+      e.dots = e.dots.filter((s) => s.t > 0);
+      if (dps > 0) damageEnemy(g, e, dps * dt, { source: "slot", fromDot: true });
+      if (e.dead) continue;
+    }
+
+    // Healer enemy: periodic heal pulse
+    if (e.effects.includes("healer")) {
+      e.healCd -= dt;
+      if (e.healCd <= 0) {
+        e.healCd = 1;
+        for (const o of g.enemies) {
+          if (!o.dead && o !== e && Math.abs(o.d - e.d) < c.healer.radius && o.hp < o.maxHp) {
+            o.hp = Math.min(o.maxHp, o.hp + c.healer.healPerSec);
+          }
+        }
+      }
+    }
+
+    // Boulder: crushes everything it rolls over (troops AND other enemies)
+    if (e.effects.includes("boulder")) {
+      if (e.standoffWith !== null) continue; // held by a friendly boulder (projectiles.ts)
+      for (const o of g.enemies) {
+        if (!o.dead && o !== e && !o.effects.includes("boulder") && Math.abs(o.d - e.d) < e.radius + o.radius) {
+          killEnemy(g, o, { crushed: true, noReward: true });
+        }
+      }
+      for (const t of g.troops) {
+        if (t.hp > 0 && Math.abs(t.d - e.d) < e.radius + 10) damageTroop(g, t, 9999, "enemy");
+      }
+      if (e.d >= baseContact) { e.state = "base"; } else { e.d += enemySpeed(e) * dt; }
+      if (e.state === "base") g.baseHp -= c.baseDps * (e.effects.includes("highDamage") ? c.highDamage.dmgMult : 1) * dt;
+      const pos = posAt(e.d); e.x = pos.x; e.y = pos.y;
+      continue;
+    }
+
+    // At the base: pile up and deal continuous damage until killed (§8)
+    if (e.d >= baseContact) {
+      e.state = "base";
+      g.baseHp -= c.baseDps * (e.effects.includes("highDamage") ? c.highDamage.dmgMult : 1) * dt;
+      const pos = posAt(PATH_LENGTH); e.x = pos.x; e.y = pos.y;
+      continue;
+    }
+
+    // Fighting a blocking troop
+    const isRanged = e.effects.includes("ranged");
+    let blocker: Troop | null = null;
+    if (e.blockedBy !== null) {
+      blocker = g.troops.find((t) => t.id === e.blockedBy && t.hp > 0) ?? null;
+      if (!blocker) { e.blockedBy = null; e.state = "walk"; }
+    }
+    if (!blocker && isRanged) {
+      // Ranged enemies stop and shoot any troop in range (denies strike-first)
+      blocker = nearestTroopInRange(g, e, c.ranged.range);
+      if (blocker) e.blockedBy = blocker.id;
+    }
+
+    if (blocker) {
+      const gap = Math.abs(blocker.d - e.d);
+      const stopRange = isRanged ? c.ranged.range : CONFIG.troops.meleeRange;
+      if (gap <= stopRange) {
+        e.state = "fight";
+        e.atkCd -= dt;
+        if (e.atkCd <= 0) {
+          e.atkCd = c.atkInterval;
+          damageTroop(g, blocker, e.dmg, "enemy");
+        }
+      } else {
+        e.state = "walk";
+        e.d += enemySpeed(e) * dt;
+      }
+    } else {
+      e.state = "walk";
+      e.atkCd = Math.max(e.atkCd, c.atkInterval * 0.4);
+      e.d += enemySpeed(e) * dt;
+    }
+
+    const pos = posAt(Math.max(0, e.d));
+    e.x = pos.x; e.y = pos.y;
+  }
+
+  // Chain group timers
+  for (const [id, group] of g.chains) {
+    group.t -= dt;
+    if (group.t <= 0) {
+      for (const mid of group.members) {
+        const m = g.enemies.find((x) => x.id === mid);
+        if (m && m.chainId === id) m.chainId = 0;
+      }
+      g.chains.delete(id);
+    }
+  }
+}
+
+/** Draft: add one enemy type to the spawn pool. Returns undrafted options. */
+export function draftOptions(g: Game, count: number): EnemyEffect[] {
+  const remaining = SPECIAL_POOL.filter((e) => !g.draftPool.includes(e));
+  return pickN(remaining, Math.min(count, remaining.length));
+}
