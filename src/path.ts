@@ -45,6 +45,29 @@ export function posAt(d: number): { x: number; y: number } {
 
 export const BASE_POS = posAt(PATH_LENGTH);
 
+/** Unit normal to the path direction at d, via finite difference. */
+export function normalAt(d: number): { x: number; y: number } {
+  const a = posAt(Math.max(0, d - 2));
+  const b = posAt(Math.min(PATH_LENGTH, d + 2));
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (len === 0) return { x: 0, y: 1 };
+  return { x: -dy / len, y: dx / len };
+}
+
+/**
+ * Position at distance d, offset perpendicular to the path onto one of
+ * CONFIG.enemies.lanes parallel invisible lanes (movement itself stays 1-D —
+ * this only affects rendered/world x,y). Corners wobble slightly due to the
+ * finite-difference normal; that's acceptable.
+ */
+export function posOnLane(d: number, lane: number): { x: number; y: number } {
+  const p = posAt(d);
+  const n = normalAt(d);
+  const offset = (lane - (CONFIG.enemies.lanes - 1) / 2) * CONFIG.enemies.laneSpacing;
+  return { x: p.x + n.x * offset, y: p.y + n.y * offset };
+}
+
 // All possible tower slot positions; the first CONFIG.map.baseTowerSlots are
 // available by default, the rest unlock via the meta "towerSlots" upgrade.
 export const TOWER_SLOTS: [number, number][] = [

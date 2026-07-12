@@ -1,14 +1,13 @@
 // All DOM UI: HUD, question timer ring, payout toggle, slot machine box,
-// path-unlock and shop panels (usable during live combat — no pause), tower
-// placement popup, draft banner, meta/victory screens.
+// currency shop panel (usable during live combat — no pause), tower placement
+// popup, draft banner, meta/victory screens. The point-spending skill tree
+// lives in skilltree.ts (full-screen, pauses the game).
 import { CONFIG } from "./config";
 import type { Game } from "./types";
 import { fmt, fmtTime } from "./util";
 import { submitAnswer } from "./question";
-import {
-  NODES, NODE_MAP, nodeStatus, nodePointCost, nodeCurrencyCost, unlockNode, activateNode,
-  SHOP_ITEMS, timerTierCost, buyTimerTier, has,
-} from "./upgrades";
+import { SHOP_ITEMS, timerTierCost, buyTimerTier, has } from "./upgrades";
+import { initSkillTree, openSkillTree, refreshSkillTree } from "./skilltree";
 import { placeableVariants } from "./towers";
 import { TOWER_SLOTS, availableSlotCount } from "./path";
 import { spendSpawn, spendSpawnCost } from "./troops";
@@ -22,7 +21,7 @@ import { wipeSave } from "./save";
 const $ = (id: string) => document.getElementById(id)!;
 const RING_C = 2 * Math.PI * 44;
 
-let panel: "none" | "paths" | "shop" | "playtest" = "none";
+let panel: "none" | "shop" | "playtest" = "none";
 let panelDirty = true;
 let panelUpdaters: (() => void)[] = [];
 let overlayPhase = "";
@@ -58,7 +57,7 @@ export function initUI(g: Game): void {
   // Answer input
   const input = $("answer") as HTMLInputElement;
   input.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Enter" || g.phase !== "combat") return;
+    if (ev.key !== "Enter" || g.phase !== "combat" || g.paused) return;
     if (input.value.trim() === "") return;
     const res = submitAnswer(g, input.value);
     const fb = $("answer-feedback");
@@ -84,9 +83,13 @@ export function initUI(g: Game): void {
     b.onclick = () => { panel = panel === p ? "none" : p; panelDirty = true; };
     menu.appendChild(b);
   };
-  mkMenu("Upgrade paths (points)", "paths");
+  const treeBtn = el("button", "", "Skill tree (points)") as HTMLButtonElement;
+  treeBtn.onclick = () => openSkillTree(g, treeBtn);
+  menu.appendChild(treeBtn);
   mkMenu("Upgrades (currency)", "shop");
   mkMenu("Playtest menu", "playtest");
+
+  initSkillTree(g);
 
   // Canvas clicks: tower slot popup
   const canvas = $("map") as HTMLCanvasElement;
@@ -119,8 +122,10 @@ function openTowerPopup(g: Game, slot: number, sx: number, sy: number): void {
     return;
   }
   pop.appendChild(el("div", "muted", `Slot ${slot + 1} — building is free`));
+  let anyVariant = false;
   for (const type of ["proj", "aoe"] as const) {
     for (const v of placeableVariants(g, type)) {
+      anyVariant = true;
       const cur = g.towers[slot];
       const b = el("button", cur && cur.variant === v.variant ? "owned" : "", v.label) as HTMLButtonElement;
       b.onclick = () => {
@@ -130,6 +135,7 @@ function openTowerPopup(g: Game, slot: number, sx: number, sy: number): void {
       pop.appendChild(b);
     }
   }
+  if (!anyVariant) pop.appendChild(el("div", "muted", "Buy a tower type in the skill tree first."));
   if (g.towers[slot]) {
     const b = el("button", "", "Remove tower") as HTMLButtonElement;
     b.onclick = () => { g.towers[slot] = null; pop.classList.add("hidden"); };
@@ -138,50 +144,6 @@ function openTowerPopup(g: Game, slot: number, sx: number, sy: number): void {
 }
 
 // ---------------------------------------------------------------------------
-function buildPathsPanel(g: Game, root: HTMLElement): void {
-  root.appendChild(el("h3", "", "Upgrade paths — level points unlock, currency activates"));
-  const anySystem = ["slots.base", "towers.base", "troops.base"].some((id) => g.unlocked.has(id));
-  if (!anySystem) root.appendChild(el("div", "muted", "First spend must unlock a system (slots, towers or troops)."));
-  let currentSystem = "";
-  for (const n of NODES) {
-    if (n.system !== currentSystem) {
-      currentSystem = n.system;
-      root.appendChild(el("h4", "", currentSystem.toUpperCase()));
-    }
-    const row = el("div", `tree-node tree-indent${Math.min(n.depth, 2)}`);
-    const b = el("button", "nbtn") as HTMLButtonElement;
-    row.appendChild(b);
-    const desc = el("div", "desc muted");
-    desc.style.fontSize = "10px";
-    desc.textContent = n.desc;
-    row.appendChild(desc);
-    root.appendChild(row);
-    const update = () => {
-      const st = nodeStatus(g, n.id);
-      b.className = "nbtn" + (st === "active" ? " owned" : st === "locked" ? " locked" : "");
-      if (st === "active") {
-        b.textContent = `✓ ${n.name}`;
-        b.disabled = true;
-      } else if (st === "unlocked") {
-        const c = nodeCurrencyCost(n);
-        b.textContent = `${n.name} — activate: ${c}$`;
-        b.disabled = g.currency < c;
-        b.onclick = () => { activateNode(g, n.id); panelDirty = false; update(); };
-      } else if (st === "available") {
-        const c = nodePointCost(n);
-        b.textContent = `${n.name} — unlock: ${c} pt${c > 1 ? "s" : ""}`;
-        b.disabled = g.points < c;
-        b.onclick = () => { unlockNode(g, n.id); update(); };
-      } else {
-        b.textContent = `${n.name} — locked`;
-        b.disabled = true;
-      }
-    };
-    update();
-    panelUpdaters.push(update);
-  }
-}
-
 function buildShopPanel(g: Game, root: HTMLElement): void {
   root.appendChild(el("h3", "", "In-game upgrades (currency) — live, no pause"));
 
@@ -256,8 +218,7 @@ function refreshPanel(g: Game): void {
     close.style.float = "right";
     close.onclick = () => { panel = "none"; };
     root.appendChild(close);
-    if (panel === "paths") buildPathsPanel(g, root);
-    else if (panel === "shop") buildShopPanel(g, root);
+    if (panel === "shop") buildShopPanel(g, root);
     else if (panel === "playtest") buildPlaytestPanel(g, root);
   } else {
     for (const u of panelUpdaters) u();
@@ -339,7 +300,8 @@ function refreshOverlay(g: Game): void {
   }
   const start = el("button", "big-btn", `Start level ${g.meta.level} (${5 * (g.meta.level + 1)} min)`) as HTMLButtonElement;
   start.onclick = () => {
-    startLevel(g);
+    startLevel(g); // sets g.paused — the skill tree is the first thing you see
+    openSkillTree(g);
     ($("answer") as HTMLInputElement).focus();
   };
   p.appendChild(start);
@@ -408,15 +370,18 @@ export function refreshUI(g: Game): void {
 
   // Spawn buttons
   const row = $("spawn-row");
+  const wantBasic = has(g, "troops.spend");
   const wantHealth = has(g, "troops.health");
   const wantFast = has(g, "troops.fast");
-  const sig = `${wantHealth}-${wantFast}`;
+  const sig = `${wantBasic}-${wantHealth}-${wantFast}`;
   if (row.dataset.sig !== sig) {
     row.dataset.sig = sig;
     row.innerHTML = "";
-    if (wantHealth || wantFast) row.appendChild(el("span", "muted", "Spawn:"));
-    for (const kind of ["health", "fast"] as const) {
-      if (!has(g, `troops.${kind}`)) continue;
+    if (wantBasic || wantHealth || wantFast) row.appendChild(el("span", "muted", "Spawn:"));
+    const kinds = (["basic", "health", "fast"] as const).filter((k) =>
+      k === "basic" ? wantBasic : has(g, `troops.${k}`)
+    );
+    for (const kind of kinds) {
       const b = el("button", "", "") as HTMLButtonElement;
       b.dataset.kind = kind;
       b.onclick = () => spendSpawn(g, kind);
@@ -424,13 +389,15 @@ export function refreshUI(g: Game): void {
     }
   }
   for (const b of Array.from(row.querySelectorAll("button")) as HTMLButtonElement[]) {
-    const kind = b.dataset.kind as "health" | "fast";
+    const kind = b.dataset.kind as "basic" | "health" | "fast";
     const cost = spendSpawnCost(kind);
-    b.textContent = `${kind === "health" ? "Health" : "Fast"} unit (${cost}$)`;
+    const label = kind === "basic" ? "Basic" : kind === "health" ? "Health unit" : "Fast unit";
+    b.textContent = `${label} (${cost}$)`;
     b.disabled = g.currency < cost || g.phase !== "combat";
   }
 
   refreshPanel(g);
   refreshDraftBanner(g);
   refreshOverlay(g);
+  refreshSkillTree(g);
 }

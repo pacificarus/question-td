@@ -29,6 +29,7 @@ export function installDebugHooks(g: Game): void {
         troops: g.troops.length,
         projectiles: g.projectiles.length,
         towers: g.towers.filter(Boolean).length,
+        rings: g.rings.length,
       },
     });
 
@@ -38,8 +39,8 @@ export function installDebugHooks(g: Game): void {
     },
     state: snapshot,
     summary: () => JSON.stringify(snapshot(), null, 2),
-    enemies: () => g.enemies.map((e) => Object.freeze({ id: e.id, hp: e.hp, maxHp: e.maxHp, d: Math.round(e.d), state: e.state, effects: [...e.effects] })),
-    troops: () => g.troops.map((t) => Object.freeze({ id: t.id, kind: t.kind, hp: t.hp, mergeLevel: t.mergeLevel, d: Math.round(t.d) })),
+    enemies: () => g.enemies.map((e) => Object.freeze({ id: e.id, hp: e.hp, maxHp: e.maxHp, d: Math.round(e.d), lane: e.lane, x: Math.round(e.x), y: Math.round(e.y), state: e.state, effects: [...e.effects], chainId: e.chainId })),
+    troops: () => g.troops.map((t) => Object.freeze({ id: t.id, kind: t.kind, hp: t.hp, mergeLevel: t.mergeLevel, d: Math.round(t.d), lane: t.lane, x: Math.round(t.x), y: Math.round(t.y), engagedWith: t.engagedWith })),
     towers: () => g.towers.map((t) => (t ? Object.freeze({ slot: t.slot, type: t.type, variant: t.variant }) : null)),
     slots: () => Object.freeze({ reels: g.slots.reels.map((r) => r.symbol), queue: g.slots.queue, lastJackpot: g.slots.lastJackpot }),
   });

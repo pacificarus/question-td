@@ -18,7 +18,11 @@ export const CONFIG = {
     firstDraftSec: 240, // 4:00
     draftIntervalSec: 300, // every 5 min after
     specialsStartSec: 300, // specials trickle in from 5:00
-    startingPoints: 1, // level points granted at level start
+    // 2 so a fresh level can afford a full system base (system + one branch,
+    // e.g. Troops + Barracks = 1+1). The tree restructure made each system's
+    // base cost an extra point (barracks/tower-type are now their own tier),
+    // so this compensates to keep level-1 access to one usable system.
+    startingPoints: 2, // level points granted at level start
     draftPickTimeoutSec: 20, // auto-pick if the player ignores a draft choice
   },
 
@@ -64,8 +68,8 @@ export const CONFIG = {
   // (0 = system unlock, 1..3 = tree choices).
   activation: {
     slots: [15, 25, 45, 80],
-    towers: [15, 25, 45],
-    troops: [15, 25, 45],
+    towers: [15, 15, 25, 45], // depth 0..3 (0 = system, 1 = tower type, 2/3 = upgrades)
+    troops: [15, 15, 25, 45], // depth 0..3 (0 = system, 1 = barracks/spend, 2/3 = upgrades)
   },
 
   slots: {
@@ -112,7 +116,7 @@ export const CONFIG = {
       growPerTroop: 15, // size gained per friendly troop crushed
       grindRate: 12, // size/HP both boulders lose per second in a standoff
     },
-    aoe: { dmg: 7, fireInterval: 1.6, range: 130, radius: 55 },
+    aoe: { dmg: 4, fireInterval: 1.6, ringRadius: 80, ringVisualSec: 0.35 }, // ring pulse: hits ALL enemies in radius; smaller reach & damage than proj
     healer: { healPerSec: 9, radius: 115 },
     healMarkDurSec: 3, // troop hits in radius mark enemies
     healMarkCritMult: 3, // marked enemies take 3x crit damage
@@ -125,7 +129,7 @@ export const CONFIG = {
   },
 
   troops: {
-    basic: { hp: 45, dmg: 7, atkInterval: 0.8, speed: 55 },
+    basic: { hp: 45, dmg: 7, atkInterval: 0.8, speed: 55, cost: 8 }, // basic spend-to-spawn price
     health: { hp: 170, dmg: 6, atkInterval: 1.0, speed: 45, cost: 15 },
     fast: { hp: 26, dmg: 5, atkInterval: 0.55, speed: 140, cost: 12 },
     meleeRange: 16,
@@ -158,14 +162,19 @@ export const CONFIG = {
 
   enemies: {
     baseHp: 26,
+    // Balance note: if playtesting shows the level-1 squeeze became too hard
+    // after the lane/spawn-rate retune below, baseHp is the intended first
+    // knob to pull down (26 → ~20). Not changed here.
     hpGrowthPerLevel: 1.7, // hp *= growth^(level-1); static within a level
     speed: 42,
     dmg: 7, // per hit vs troops
     atkInterval: 1.0,
     baseDps: 6, // continuous damage per enemy piled at the base
-    radius: 10,
-    spawnIntervalStart: 3.4,
-    spawnIntervalEnd: 1.0, // ramps linearly across the level
+    radius: 6,
+    lanes: 3, // parallel invisible lanes so enemies can walk side by side
+    laneSpacing: 9, // px between adjacent lanes; lane offsets are (lane - (lanes-1)/2) * laneSpacing
+    spawnIntervalStart: 2.2,
+    spawnIntervalEnd: 0.5, // ramps linearly across the level
     specialChanceStart: 0.15,
     specialChanceEnd: 0.95,
     layerRampPow: 1.6, // higher = effect layering ramps later

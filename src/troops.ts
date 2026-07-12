@@ -4,13 +4,15 @@
 import { CONFIG } from "./config";
 import type { Enemy, Game, Troop, TroopKind } from "./types";
 import { chance, uid } from "./util";
-import { posAt, PATH_LENGTH } from "./path";
+import { posOnLane, PATH_LENGTH } from "./path";
 import { damageEnemy, killEnemy } from "./combat";
 import { has } from "./upgrades";
 import { healerAurasAt } from "./towers";
 import { newBullet } from "./projectiles";
 
 const BARRACKS_D = PATH_LENGTH - 45; // auto-placed directly in front of the base
+
+let spawnLane = 0; // round-robin so barracks streams fill lanes evenly
 
 function makeTroop(g: Game, kind: TroopKind, mergeLevel = 0): Troop | null {
   if (g.troops.length >= CONFIG.troops.maxTroops) return null;
@@ -26,11 +28,13 @@ function makeTroop(g: Game, kind: TroopKind, mergeLevel = 0): Troop | null {
   }
   if (kind === "wizard") { dmg *= c.wizard.dmgMult; hp *= c.wizard.hpMult; }
   const d = BARRACKS_D;
-  const pos = posAt(d);
+  const lane = spawnLane;
+  spawnLane = (spawnLane + 1) % CONFIG.enemies.lanes;
+  const pos = posOnLane(d, lane);
   const t: Troop = {
     id: uid(), kind, hp, maxHp: hp, dmg,
     atkInterval: (stats as any).atkInterval ?? c.basic.atkInterval,
-    atkCd: 0, speed, d, x: pos.x, y: pos.y, mergeLevel,
+    atkCd: 0, speed, d, lane, x: pos.x, y: pos.y, mergeLevel,
     engagedWith: null, struckFirst: false,
   };
   g.troops.push(t);
@@ -39,18 +43,22 @@ function makeTroop(g: Game, kind: TroopKind, mergeLevel = 0): Troop | null {
 
 /** Barracks: spawns on EVERY correct answer, regardless of the payout toggle. */
 export function barracksSpawn(g: Game): void {
-  if (!has(g, "troops.base")) return;
+  if (!has(g, "troops.bar")) return;
   const p5 = (g.buys["troopSpawn5"] ?? 0) * CONFIG.shop.troopSpawn5.per;
   const n = chance(Math.min(p5, CONFIG.shop.troopSpawn5.cap)) ? 5 : 1;
   for (let i = 0; i < n; i++) makeTroop(g, "basic");
 }
 
-export function spendSpawnCost(kind: "health" | "fast"): number {
-  return kind === "health" ? CONFIG.troops.health.cost : CONFIG.troops.fast.cost;
+export function spendSpawnCost(kind: "basic" | "health" | "fast"): number {
+  return kind === "basic" ? CONFIG.troops.basic.cost
+    : kind === "health" ? CONFIG.troops.health.cost
+    : CONFIG.troops.fast.cost;
 }
 
-export function spendSpawn(g: Game, kind: "health" | "fast"): boolean {
-  if (!has(g, `troops.${kind}`)) return false;
+export function spendSpawn(g: Game, kind: "basic" | "health" | "fast"): boolean {
+  // Basic is gated on the Spend-to-spawn node; Health/Fast on their own nodes.
+  const gate = kind === "basic" ? "troops.spend" : `troops.${kind}`;
+  if (!has(g, gate)) return false;
   const cost = spendSpawnCost(kind);
   if (g.currency < cost) return false;
   g.currency -= cost;
@@ -115,7 +123,7 @@ export function tryMerge(g: Game, killerId: number): void {
   killer.hp = 0; partner.hp = 0; // consumed, not "killed" (no sac/bomb triggers)
   const kind: TroopKind = has(g, "troops.bar.merge.wizard") ? "wizard" : "basic";
   const merged = makeTroop(g, kind, level);
-  if (merged) { merged.d = at; const p = posAt(at); merged.x = p.x; merged.y = p.y; }
+  if (merged) { merged.d = at; merged.lane = killer.lane; const p = posOnLane(at, merged.lane); merged.x = p.x; merged.y = p.y; }
   g.floats.push({ x: killer.x, y: killer.y - 10, t: 0.8, text: `merge L${level}`, color: "#c084fc" });
 
   // Merge bursts: AoE burst + detonate DoT stacks on nearby enemies
@@ -181,7 +189,7 @@ export function updateTroops(g: Game, dt: number): void {
       } else if (target && target.d < t.d) {
         t.d = Math.max(20, t.d - t.speed * dt);
       }
-      const p = posAt(t.d); t.x = p.x; t.y = p.y;
+      const p = posOnLane(t.d, t.lane); t.x = p.x; t.y = p.y;
       continue;
     }
 
@@ -202,6 +210,7 @@ export function updateTroops(g: Game, dt: number): void {
       }
       if (target) {
         t.engagedWith = target.id;
+        t.lane = target.lane; // slide onto the enemy's lane so the fight looks aligned
         if (!target.effects.includes("ranged")) target.blockedBy = t.id;
         // Strike-first (§7): melee enemies wait before their first hit
         if (!target.effects.includes("ranged")) {
@@ -227,7 +236,7 @@ export function updateTroops(g: Game, dt: number): void {
       t.d -= t.speed * 0.5 * dt; // drift up the path looking for work
     }
 
-    const p = posAt(t.d); t.x = p.x; t.y = p.y;
+    const p = posOnLane(t.d, t.lane); t.x = p.x; t.y = p.y;
   }
 
   // Damage pools tick (they hurt enemies)

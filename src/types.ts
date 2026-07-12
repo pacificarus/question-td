@@ -25,6 +25,7 @@ export interface Enemy {
   radius: number;
   speed: number; // base speed before slows
   d: number; // distance along path (base is at the end)
+  lane: number; // invisible parallel lane (rendering/position only)
   x: number;
   y: number;
   state: "walk" | "fight" | "base";
@@ -55,6 +56,7 @@ export interface Troop {
   atkCd: number;
   speed: number;
   d: number; // distance along path; troops walk from base end toward spawn
+  lane: number; // invisible parallel lane (rendering/position only)
   x: number;
   y: number;
   mergeLevel: number;
@@ -154,6 +156,7 @@ export interface FloatText {
 
 export interface Game {
   phase: "combat" | "meta" | "victory";
+  paused: boolean; // skill tree open — simulation halted, rendering/UI keep running
   level: number;
   time: number; // seconds into level
   duration: number;
@@ -183,6 +186,7 @@ export interface Game {
   towers: (TowerInstance | null)[];
   chains: Map<number, { t: number; members: number[] }>;
   floats: FloatText[];
+  rings: { x: number; y: number; maxR: number; t: number; dur: number }[]; // AoE tower ring-pulse visuals
   meta: MetaState;
   lastOutcome: string; // message for the meta screen
   trickleAcc: number;

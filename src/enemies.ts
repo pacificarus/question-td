@@ -4,7 +4,7 @@
 import { CONFIG } from "./config";
 import type { Enemy, EnemyEffect, Game, Troop } from "./types";
 import { chance, clamp, lerp, pick, pickN, randInt, uid } from "./util";
-import { posAt, PATH_LENGTH } from "./path";
+import { posOnLane, PATH_LENGTH } from "./path";
 import { damageEnemy, enemySpeed, killEnemy } from "./combat";
 import { damageTroop } from "./troops";
 
@@ -30,7 +30,7 @@ export function levelEnemyHp(level: number): number {
   return CONFIG.enemies.baseHp * Math.pow(CONFIG.enemies.hpGrowthPerLevel, level - 1);
 }
 
-export function spawnEnemy(g: Game, effects: EnemyEffect[], opts: { d?: number; hp?: number; splitDepth?: number } = {}): Enemy {
+export function spawnEnemy(g: Game, effects: EnemyEffect[], opts: { d?: number; hp?: number; splitDepth?: number; lane?: number } = {}): Enemy {
   const c = CONFIG.enemies;
   let hp = opts.hp ?? levelEnemyHp(g.level);
   let speed = c.speed;
@@ -42,9 +42,11 @@ export function spawnEnemy(g: Game, effects: EnemyEffect[], opts: { d?: number; 
   if (effects.includes("ranged")) dmg *= c.ranged.dmgMult;
   if (effects.includes("boulder")) { hp *= c.boulder.hpMult; speed = c.speed; radius = c.boulder.radius; }
   const d = opts.d ?? 0;
-  const pos = posAt(d);
+  // Boulders span the full path width and stay centered rather than on a lane.
+  const lane = effects.includes("boulder") ? Math.floor(c.lanes / 2) : opts.lane ?? randInt(0, c.lanes - 1);
+  const pos = posOnLane(d, lane);
   const e: Enemy = {
-    id: uid(), dead: false, effects, hp, maxHp: hp, radius, speed, d,
+    id: uid(), dead: false, effects, hp, maxHp: hp, radius, speed, d, lane,
     x: pos.x, y: pos.y, state: "walk", atkCd: c.atkInterval, dmg,
     slowStacks: 0, slowT: 0, dots: [], vulnStacks: 0, fastMarkT: 0, critMarkT: 0,
     chainId: 0, splitDepth: opts.splitDepth ?? (effects.includes("split") ? c.split.maxDepth : 0),
@@ -56,11 +58,13 @@ export function spawnEnemy(g: Game, effects: EnemyEffect[], opts: { d?: number; 
 
 export function spawnSplitChildren(g: Game, parent: Enemy): void {
   const c = CONFIG.enemies.split;
+  const lanes = CONFIG.enemies.lanes;
   for (let i = 0; i < c.children; i++) {
     spawnEnemy(g, parent.effects, {
       d: Math.max(0, parent.d - 6 + i * 12),
       hp: parent.maxHp * c.childHpFrac,
       splitDepth: parent.splitDepth - 1,
+      lane: (parent.lane + i) % lanes, // fan out across lanes instead of overlapping
     });
   }
 }
@@ -107,7 +111,12 @@ export function updateSpawner(g: Game, dt: number): void {
   g.spawnCd = interval;
   const effects = rollEffects(g);
   const n = effects.length > 0 ? groupSize(effects) : 1;
-  for (let i = 0; i < n; i++) spawnEnemy(g, effects, { d: -i * 26 });
+  const lanes = c.lanes;
+  // Actual groups (n > 1) spread across lanes at the same d; groups bigger
+  // than the lane count form ranks. Solo spawns (the common case before
+  // specials kick in) keep spawnEnemy's random lane pick rather than always
+  // landing on lane 0 (i % lanes for i=0 is always 0).
+  for (let i = 0; i < n; i++) spawnEnemy(g, effects, n > 1 ? { lane: i % lanes, d: -Math.floor(i / lanes) * 26 } : {});
 }
 
 // ---------------------------------------------------------------------------
@@ -176,7 +185,7 @@ export function updateEnemies(g: Game, dt: number): void {
       }
       if (e.d >= baseContact) { e.state = "base"; } else { e.d += enemySpeed(e) * dt; }
       if (e.state === "base") g.baseHp -= c.baseDps * (e.effects.includes("highDamage") ? c.highDamage.dmgMult : 1) * dt;
-      const pos = posAt(e.d); e.x = pos.x; e.y = pos.y;
+      const pos = posOnLane(e.d, e.lane); e.x = pos.x; e.y = pos.y;
       continue;
     }
 
@@ -184,7 +193,7 @@ export function updateEnemies(g: Game, dt: number): void {
     if (e.d >= baseContact) {
       e.state = "base";
       g.baseHp -= c.baseDps * (e.effects.includes("highDamage") ? c.highDamage.dmgMult : 1) * dt;
-      const pos = posAt(PATH_LENGTH); e.x = pos.x; e.y = pos.y;
+      const pos = posOnLane(PATH_LENGTH, e.lane); e.x = pos.x; e.y = pos.y;
       continue;
     }
 
@@ -221,7 +230,7 @@ export function updateEnemies(g: Game, dt: number): void {
       e.d += enemySpeed(e) * dt;
     }
 
-    const pos = posAt(Math.max(0, e.d));
+    const pos = posOnLane(Math.max(0, e.d), e.lane);
     e.x = pos.x; e.y = pos.y;
   }
 

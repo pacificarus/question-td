@@ -125,7 +125,10 @@ function impact(g: Game, p: Projectile, e: Enemy): void {
     for (const o of g.enemies) {
       if (!o.dead && Math.hypot(o.x - e.x, o.y - e.y) <= p.aoe + o.radius) hitList.push(o);
     }
-    // AoE-tower chain: enemies blasted together become chained (§6)
+    // Chain-on-splash: enemies blasted together become chained (§6). The AoE
+    // tower now pulses (and chains) at fire time in towers.ts — this path is
+    // only reachable via wizard AoE shots, which always pass chainType "none",
+    // so it's effectively dormant. Left in place as the chain-creation pattern.
     if (p.chainType !== "none" && hitList.length >= 2) {
       const chainId = uid();
       g.chains.set(chainId, { t: CONFIG.towers.chain.durSec, members: hitList.map((o) => o.id) });

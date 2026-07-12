@@ -12,6 +12,7 @@ export interface TreeNode {
   depth: number; // 0 = system unlock; 1..3 = binary choices (cost 1/2/3 points)
   parent: string | null;
   exGroup: string | null; // at most one unlocked node per exclusivity group
+  icon: string; // emoji shown on the skill-tree node
   name: string;
   desc: string;
 }
@@ -22,60 +23,79 @@ const N = (
   depth: number,
   parent: string | null,
   exGroup: string | null,
+  icon: string,
   name: string,
   desc: string
-): TreeNode => ({ id, system, depth, parent, exGroup, name, desc });
+): TreeNode => ({ id, system, depth, parent, exGroup, icon, name, desc });
 
 export const NODES: TreeNode[] = [
   // ---- Slots (strictly one path — every binary pair is exclusive) ----
-  N("slots.base", "slots", 0, null, null, "Slot Machine", "Off-map weapon. Spins fire projectiles at the enemy nearest the base."),
-  N("slots.r5", "slots", 1, "slots.base", "slots.c1", "Numbers 1–5", "Small pool: frequent jackpots. +1 projectile buys can hit twice."),
-  N("slots.r15", "slots", 1, "slots.base", "slots.c1", "Numbers 1–15", "Large pool: bigger payloads, access to special symbols."),
-  N("slots.r5.aoe", "slots", 2, "slots.r5", "slots.c2a", "Small AoE", "All slot projectiles gain splash damage."),
-  N("slots.r5.dot", "slots", 2, "slots.r5", "slots.c2a", "DoT replaces 2", "The 2 becomes a symbol applying a stacking damage-over-time."),
-  N("slots.r5.aoe.match", "slots", 3, "slots.r5.aoe", "slots.c3a", "Better matches", "Jackpot multipliers are amplified."),
-  N("slots.r5.aoe.streak", "slots", 3, "slots.r5.aoe", "slots.c3a", "Answer streak", "Consecutive correct answers stack slot damage (capped, resets on a miss)."),
-  N("slots.r5.dot.longer", "slots", 3, "slots.r5.dot", "slots.c3b", "Longer stacks", "DoT stacks last longer."),
-  N("slots.r5.dot.stack", "slots", 3, "slots.r5.dot", "slots.c3b", "Stack damage", "More damage per active stack (bonus damage triggers no on-hit effects)."),
-  N("slots.r15.cash", "slots", 2, "slots.r15", "slots.c2b", "Cash replaces 1", "Cash reels pay a full currency-cycle payout."),
-  N("slots.r15.rico", "slots", 2, "slots.r15", "slots.c2b", "Ricochet specials", "11–13 ricochet on hit; 14 splits and ricochets."),
-  N("slots.r15.cash.vuln", "slots", 3, "slots.r15.cash", "slots.c3c", "Shot vulnerability", "Hits add stacks increasing damage taken (pool shared with the tower version)."),
-  N("slots.r15.cash.kill", "slots", 3, "slots.r15.cash", "slots.c3c", "Cash kills", "Kills from cash-icon volleys generate currency."),
-  N("slots.r15.rico.crit", "slots", 3, "slots.r15.rico", "slots.c3d", "Crit chance", "Slot projectiles can crit."),
-  N("slots.r15.rico.nuke", "slots", 3, "slots.r15.rico", "slots.c3d", "15 → Nuke", "The 15 becomes a nuke damaging every enemy on screen."),
+  N("slots.base", "slots", 0, null, null, "🎰", "Slot Machine", "Off-map weapon. Spins fire projectiles at the enemy nearest the base."),
+  N("slots.r5", "slots", 1, "slots.base", "slots.c1", "5️⃣", "Numbers 1–5", "Small pool: frequent jackpots. +1 projectile buys can hit twice."),
+  N("slots.r15", "slots", 1, "slots.base", "slots.c1", "🔢", "Numbers 1–15", "Large pool: bigger payloads, access to special symbols."),
+  N("slots.r5.aoe", "slots", 2, "slots.r5", "slots.c2a", "💥", "Small AoE", "All slot projectiles gain splash damage."),
+  N("slots.r5.dot", "slots", 2, "slots.r5", "slots.c2a", "☠️", "DoT replaces 2", "The 2 becomes a symbol applying a stacking damage-over-time."),
+  N("slots.r5.aoe.match", "slots", 3, "slots.r5.aoe", "slots.c3a", "🎲", "Better matches", "Jackpot multipliers are amplified."),
+  N("slots.r5.aoe.streak", "slots", 3, "slots.r5.aoe", "slots.c3a", "🔥", "Answer streak", "Consecutive correct answers stack slot damage (capped, resets on a miss)."),
+  N("slots.r5.dot.longer", "slots", 3, "slots.r5.dot", "slots.c3b", "⏳", "Longer stacks", "DoT stacks last longer."),
+  N("slots.r5.dot.stack", "slots", 3, "slots.r5.dot", "slots.c3b", "🧪", "Stack damage", "More damage per active stack (bonus damage triggers no on-hit effects)."),
+  N("slots.r15.cash", "slots", 2, "slots.r15", "slots.c2b", "💰", "Cash replaces 1", "Cash reels pay a full currency-cycle payout."),
+  N("slots.r15.rico", "slots", 2, "slots.r15", "slots.c2b", "🪃", "Ricochet specials", "11–13 ricochet on hit; 14 splits and ricochets."),
+  N("slots.r15.cash.vuln", "slots", 3, "slots.r15.cash", "slots.c3c", "💢", "Shot vulnerability", "Hits add stacks increasing damage taken (pool shared with the tower version)."),
+  N("slots.r15.cash.kill", "slots", 3, "slots.r15.cash", "slots.c3c", "🤑", "Cash kills", "Kills from cash-icon volleys generate currency."),
+  N("slots.r15.rico.crit", "slots", 3, "slots.r15.rico", "slots.c3d", "⚡", "Crit chance", "Slot projectiles can crit."),
+  N("slots.r15.rico.nuke", "slots", 3, "slots.r15.rico", "slots.c3d", "☢️", "15 → Nuke", "The 15 becomes a nuke damaging every enemy on screen."),
 
   // ---- Towers (no locking — every branch may be developed) ----
-  N("towers.base", "towers", 0, null, null, "Towers", "Unlocks the Projectile and AoE base towers. Placing/swapping is free."),
-  N("towers.proj.crit", "towers", 1, "towers.base", null, "Projectile: Crit", "Chance to crit; projectiles ricochet 3 times."),
-  N("towers.proj.crit.exec", "towers", 2, "towers.proj.crit", null, "Execute", "Instantly kill enemies at 10% HP."),
-  N("towers.proj.crit.share", "towers", 2, "towers.proj.crit", null, "Share range", "All towers gain bonus range while this tower is placed."),
-  N("towers.proj.heavy", "towers", 1, "towers.base", null, "Projectile: Heavy", "Huge single-target damage, low fire rate."),
-  N("towers.proj.heavy.boulder", "towers", 2, "towers.proj.heavy", null, "Friendly boulder", "Periodically rolls a piercing boulder up the path. Grinds against enemy boulders. Crushes your troops."),
-  N("towers.proj.heavy.vuln", "towers", 2, "towers.proj.heavy", null, "Shot vulnerability", "Hits add stacks increasing damage taken (pool shared with the slot version)."),
-  N("towers.aoe.heal", "towers", 1, "towers.base", null, "AoE: Healer", "Heals troops in radius instead of attacking."),
-  N("towers.aoe.heal.mark", "towers", 2, "towers.aoe.heal", null, "Crit marks", "Troop attacks in radius mark enemies for 3× crit damage."),
-  N("towers.aoe.heal.armor", "towers", 2, "towers.aoe.heal", null, "Troop armor", "Troops in radius take reduced damage."),
-  N("towers.aoe.chain", "towers", 1, "towers.base", null, "AoE: Chain", "Chains blasted enemies together to share partial damage (AoE triggers the chain once)."),
-  N("towers.aoe.chain.slow", "towers", 2, "towers.aoe.chain", null, "Death slow", "A chained death applies a stacking slow to the others."),
-  N("towers.aoe.chain.full", "towers", 2, "towers.aoe.chain", null, "Full share", "Chains share full damage; AoE can trigger the chain repeatedly."),
+  // Depth 1 buys a tower TYPE (placeable, no secondary upgrades); depth 2/3 add
+  // upgrades on top of it.
+  N("towers.base", "towers", 0, null, null, "🏰", "Towers", "Opens the tower branch — buy a tower type next."),
+  N("towers.proj", "towers", 1, "towers.base", null, "🏹", "Projectile tower", "Single-target tower. Placeable once activated."),
+  N("towers.proj.crit", "towers", 2, "towers.proj", null, "🎯", "Projectile: Crit", "Chance to crit; projectiles ricochet 3 times."),
+  N("towers.proj.crit.exec", "towers", 3, "towers.proj.crit", null, "🗡️", "Execute", "Instantly kill enemies at 10% HP."),
+  N("towers.proj.crit.share", "towers", 3, "towers.proj.crit", null, "📡", "Share range", "All towers gain bonus range while this tower is placed."),
+  N("towers.proj.heavy", "towers", 2, "towers.proj", null, "🔨", "Projectile: Heavy", "Huge single-target damage, low fire rate."),
+  N("towers.proj.heavy.boulder", "towers", 3, "towers.proj.heavy", null, "🪨", "Friendly boulder", "Periodically rolls a piercing boulder up the path. Grinds against enemy boulders. Crushes your troops."),
+  N("towers.proj.heavy.vuln", "towers", 3, "towers.proj.heavy", null, "💉", "Shot vulnerability", "Hits add stacks increasing damage taken (pool shared with the slot version)."),
+  N("towers.aoe", "towers", 1, "towers.base", null, "🌀", "AoE tower", "Pulses damage around itself. Placeable once activated."),
+  N("towers.aoe.heal", "towers", 2, "towers.aoe", null, "💚", "AoE: Healer", "Heals troops in radius instead of attacking."),
+  N("towers.aoe.heal.mark", "towers", 3, "towers.aoe.heal", null, "✴️", "Crit marks", "Troop attacks in radius mark enemies for 3× crit damage."),
+  N("towers.aoe.heal.armor", "towers", 3, "towers.aoe.heal", null, "🦺", "Troop armor", "Troops in radius take reduced damage."),
+  N("towers.aoe.chain", "towers", 2, "towers.aoe", null, "⛓️", "AoE: Chain", "Chains blasted enemies together to share partial damage (AoE triggers the chain once)."),
+  N("towers.aoe.chain.slow", "towers", 3, "towers.aoe.chain", null, "🐌", "Death slow", "A chained death applies a stacking slow to the others."),
+  N("towers.aoe.chain.full", "towers", 3, "towers.aoe.chain", null, "➿", "Full share", "Chains share full damage; AoE can trigger the chain repeatedly."),
 
-  // ---- Troops (one path per sub-tree: Barracks, Health, Fast) ----
-  N("troops.base", "troops", 0, null, null, "Troops", "Barracks auto-spawns a troop in front of the base on every correct answer."),
-  N("troops.bar.merge", "troops", 1, "troops.base", "troops.bar1", "Barracks: Merge", "A troop that lands a kill merges with a nearby same-level troop. No level cap."),
-  N("troops.bar.merge.wizard", "troops", 2, "troops.bar.merge", "troops.bar2m", "Wizards", "Merged units become ranged wizards; higher tiers gain perks."),
-  N("troops.bar.merge.burst", "troops", 2, "troops.bar.merge", "troops.bar2m", "Merge bursts", "Merges emit an AoE burst and detonate nearby DoT stacks."),
-  N("troops.bar.sac", "troops", 1, "troops.base", "troops.bar1", "Barracks: Sacrifice", "Troops anchor ricochets (free bounce, kills the troop) and feed the friendly boulder."),
-  N("troops.bar.sac.cur", "troops", 2, "troops.bar.sac", "troops.bar2s", "Blood money", "Troops killed by friendly sources grant currency."),
-  N("troops.bar.sac.pool", "troops", 2, "troops.bar.sac", "troops.bar2s", "Damage pools", "Troops killed by friendly sources leave damage pools."),
-  N("troops.health", "troops", 1, "troops.base", null, "Health unit", "Spend-to-spawn tanky troop."),
-  N("troops.health.stun", "troops", 2, "troops.health", "troops.h2", "Stun attack", "Slow AoE stun attack."),
-  N("troops.health.aggro", "troops", 2, "troops.health", "troops.h2", "Aggro", "Draws ranged fire and gains even more HP."),
-  N("troops.fast", "troops", 1, "troops.base", null, "Fast unit", "Spend-to-spawn extremely fast troop."),
-  N("troops.fast.vuln", "troops", 2, "troops.fast", "troops.f2", "Vulnerable mark", "Marks targets: +20% damage taken, 100% crit rate against them."),
-  N("troops.fast.bomb", "troops", 2, "troops.fast", "troops.f2", "Suicide bomber", "Explodes on death; kills Split enemies outright (no children)."),
+  // ---- Troops (depth 1 buys Barracks or Spend-to-spawn; then sub-trees) ----
+  N("troops.base", "troops", 0, null, null, "⚔️", "Troops", "Opens the troop branch — buy Barracks or Spend-to-spawn next."),
+  N("troops.bar", "troops", 1, "troops.base", null, "🏕️", "Barracks", "Auto-spawns a troop in front of the base on every correct answer."),
+  N("troops.bar.merge", "troops", 2, "troops.bar", "troops.bar1", "🔗", "Barracks: Merge", "A troop that lands a kill merges with a nearby same-level troop. No level cap."),
+  N("troops.bar.merge.wizard", "troops", 3, "troops.bar.merge", "troops.bar2m", "🧙", "Wizards", "Merged units become ranged wizards; higher tiers gain perks."),
+  N("troops.bar.merge.burst", "troops", 3, "troops.bar.merge", "troops.bar2m", "🎆", "Merge bursts", "Merges emit an AoE burst and detonate nearby DoT stacks."),
+  N("troops.bar.sac", "troops", 2, "troops.bar", "troops.bar1", "🩸", "Barracks: Sacrifice", "Troops anchor ricochets (free bounce, kills the troop) and feed the friendly boulder."),
+  N("troops.bar.sac.cur", "troops", 3, "troops.bar.sac", "troops.bar2s", "🪙", "Blood money", "Troops killed by friendly sources grant currency."),
+  N("troops.bar.sac.pool", "troops", 3, "troops.bar.sac", "troops.bar2s", "🕳️", "Damage pools", "Troops killed by friendly sources leave damage pools."),
+  N("troops.spend", "troops", 1, "troops.base", null, "🪖", "Spend to spawn", "Adds a button to spawn a basic troop for currency; unlocks the Health/Fast units."),
+  N("troops.health", "troops", 2, "troops.spend", null, "🛡️", "Health unit", "Spend-to-spawn tanky troop."),
+  N("troops.health.stun", "troops", 3, "troops.health", "troops.h2", "💫", "Stun attack", "Slow AoE stun attack."),
+  N("troops.health.aggro", "troops", 3, "troops.health", "troops.h2", "🧲", "Aggro", "Draws ranged fire and gains even more HP."),
+  N("troops.fast", "troops", 2, "troops.spend", null, "👟", "Fast unit", "Spend-to-spawn extremely fast troop."),
+  N("troops.fast.vuln", "troops", 3, "troops.fast", "troops.f2", "🏷️", "Vulnerable mark", "Marks targets: +20% damage taken, 100% crit rate against them."),
+  N("troops.fast.bomb", "troops", 3, "troops.fast", "troops.f2", "💣", "Suicide bomber", "Explodes on death; kills Split enemies outright (no children)."),
 ];
 
 export const NODE_MAP = new Map(NODES.map((n) => [n.id, n]));
+
+const CHILDREN_MAP = new Map<string, TreeNode[]>();
+for (const n of NODES) {
+  if (!n.parent) continue;
+  const arr = CHILDREN_MAP.get(n.parent);
+  if (arr) arr.push(n);
+  else CHILDREN_MAP.set(n.parent, [n]);
+}
+
+export function childrenOf(id: string): TreeNode[] {
+  return CHILDREN_MAP.get(id) ?? [];
+}
 
 export const nodePointCost = (n: TreeNode) => (n.depth === 0 ? 1 : n.depth);
 

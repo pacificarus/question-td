@@ -5,6 +5,8 @@ import type { Enemy, Game, TowerInstance } from "./types";
 import { NODE_MAP, has, towerRangeMult, towerRateMult } from "./upgrades";
 import { TOWER_SLOTS, BASE_POS, PATH_LENGTH } from "./path";
 import { newBullet, launchFriendlyBoulder } from "./projectiles";
+import { damageEnemy } from "./combat";
+import { uid } from "./util";
 
 /** Full ancestor chain of node ids for a tower variant ('proj'/'aoe' = base). */
 export function variantChain(variant: string): string[] {
@@ -23,7 +25,9 @@ export const chainHas = (t: TowerInstance, frag: string) => variantChain(t.varia
 /** Variants of a type the player can place right now (activated nodes only). */
 export function placeableVariants(g: Game, type: "proj" | "aoe"): { variant: string; label: string }[] {
   if (!has(g, "towers.base")) return [];
-  const out: { variant: string; label: string }[] = [{ variant: type, label: type === "proj" ? "Projectile" : "AoE" }];
+  const out: { variant: string; label: string }[] = [];
+  // The plain tower type is placeable only once its own type node is activated.
+  if (has(g, `towers.${type}`)) out.push({ variant: type, label: type === "proj" ? "Projectile" : "AoE" });
   for (const id of g.activated) {
     if (id.startsWith(`towers.${type}.`)) out.push({ variant: id, label: NODE_MAP.get(id)!.name });
   }
@@ -40,7 +44,7 @@ export function towerStats(g: Game, t: TowerInstance): { dmg: number; interval: 
     return { dmg, interval: interval / towerRateMult(g), range: c.range * towerRangeMult(g) };
   }
   const c = CONFIG.towers.aoe;
-  return { dmg: c.dmg * metaDmg, interval: c.fireInterval / towerRateMult(g), range: c.range * towerRangeMult(g) };
+  return { dmg: c.dmg * metaDmg, interval: c.fireInterval / towerRateMult(g), range: c.ringRadius * towerRangeMult(g) };
 }
 
 export function slotPos(slot: number): { x: number; y: number } {
@@ -76,11 +80,11 @@ function pickTarget(g: Game, x: number, y: number, range: number): Enemy | null 
 function fireTower(g: Game, t: TowerInstance): void {
   const p = slotPos(t.slot);
   const stats = towerStats(g, t);
-  const target = pickTarget(g, p.x, p.y, stats.range);
-  if (!target) return;
-  t.fireCd = stats.interval;
 
   if (t.type === "proj") {
+    const target = pickTarget(g, p.x, p.y, stats.range);
+    if (!target) return;
+    t.fireCd = stats.interval;
     const crit = chainHas(t, "crit");
     newBullet(g, p.x, p.y, target.id, {
       dmg: stats.dmg,
@@ -92,16 +96,29 @@ function fireTower(g: Game, t: TowerInstance): void {
       execute: chainHas(t, "exec"),
       addVuln: chainHas(t, "heavy.vuln"),
     });
-  } else {
-    const chain = chainHas(t, "chain");
-    newBullet(g, p.x, p.y, target.id, {
-      dmg: stats.dmg,
-      source: "tower",
-      speed: 300,
-      aoe: CONFIG.towers.aoe.radius,
-      chainType: chain ? (has(g, "towers.aoe.chain.full") ? "full" : "partial") : "none",
-    });
+    return;
   }
+
+  // AoE tower: ring pulse — damages every live enemy in range around the
+  // tower itself, no projectile. Holds fire (does not reset fireCd) with no
+  // targets, same as the old single-target behavior.
+  const hitList: Enemy[] = [];
+  for (const e of g.enemies) {
+    if (!e.dead && Math.hypot(e.x - p.x, e.y - p.y) <= stats.range + e.radius) hitList.push(e);
+  }
+  if (hitList.length === 0) return;
+  t.fireCd = stats.interval;
+
+  if (chainHas(t, "chain") && hitList.length >= 2) {
+    const chainId = uid();
+    g.chains.set(chainId, { t: CONFIG.towers.chain.durSec, members: hitList.map((e) => e.id) });
+    for (const e of hitList) e.chainId = chainId;
+  }
+  const gate = { used: false };
+  for (const e of hitList) {
+    damageEnemy(g, e, stats.dmg, { source: "tower", aoeChainGate: gate });
+  }
+  g.rings.push({ x: p.x, y: p.y, maxR: stats.range, t: 0, dur: CONFIG.towers.aoe.ringVisualSec });
 }
 
 export function updateTowers(g: Game, dt: number): void {

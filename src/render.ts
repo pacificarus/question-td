@@ -112,13 +112,13 @@ export function render(g: Game, ctx: CanvasRenderingContext2D): void {
     }
     ctx.lineWidth = 1;
     // Status ticks
-    if (e.dots.length > 0) { ctx.fillStyle = "#4ade80"; ctx.fillRect(e.x - 2, e.y - e.radius - 9, 4, 4); }
-    if (e.vulnStacks > 0 || e.fastMarkT > 0) { ctx.fillStyle = "#f87171"; ctx.fillRect(e.x + 4, e.y - e.radius - 9, 4, 4); }
-    if (e.chainId !== 0) { ctx.fillStyle = "#c084fc"; ctx.fillRect(e.x - 8, e.y - e.radius - 9, 4, 4); }
+    if (e.dots.length > 0) { ctx.fillStyle = "#4ade80"; ctx.fillRect(e.x - 1.5, e.y - e.radius - 9, 3, 3); }
+    if (e.vulnStacks > 0 || e.fastMarkT > 0) { ctx.fillStyle = "#f87171"; ctx.fillRect(e.x + 4, e.y - e.radius - 9, 3, 3); }
+    if (e.chainId !== 0) { ctx.fillStyle = "#c084fc"; ctx.fillRect(e.x - 8, e.y - e.radius - 9, 3, 3); }
     // HP bar
     if (e.hp < e.maxHp) {
-      ctx.fillStyle = "#0f1216"; ctx.fillRect(e.x - 10, e.y - e.radius - 5, 20, 3);
-      ctx.fillStyle = "#f87171"; ctx.fillRect(e.x - 10, e.y - e.radius - 5, 20 * Math.max(0, e.hp / e.maxHp), 3);
+      ctx.fillStyle = "#0f1216"; ctx.fillRect(e.x - 7, e.y - e.radius - 5, 14, 3);
+      ctx.fillStyle = "#f87171"; ctx.fillRect(e.x - 7, e.y - e.radius - 5, 14 * Math.max(0, e.hp / e.maxHp), 3);
     }
   }
 
@@ -132,6 +132,17 @@ export function render(g: Game, ctx: CanvasRenderingContext2D): void {
       ctx.fillStyle = p.source === "slot" ? "#fbbf24" : p.source === "troop" ? "#c084fc" : "#e2e8f0";
       ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, 7); ctx.fill();
     }
+  }
+
+  // AoE tower ring pulses
+  for (const ring of g.rings) {
+    const frac = ring.t / ring.dur;
+    const r = ring.maxR * frac;
+    const alpha = 0.7 * (1 - frac);
+    ctx.strokeStyle = `rgba(192,132,252,${alpha})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(ring.x, ring.y, r, 0, 7); ctx.stroke();
+    ctx.lineWidth = 1;
   }
 
   // Floating text

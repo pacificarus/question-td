@@ -16,6 +16,7 @@ import { attemptPayout } from "./meta";
 export function createGame(): Game {
   const g: Game = {
     phase: "meta",
+    paused: false,
     level: 1,
     time: 0,
     duration: 0,
@@ -45,6 +46,7 @@ export function createGame(): Game {
     towers: new Array(TOWER_SLOTS.length).fill(null),
     chains: new Map(),
     floats: [],
+    rings: [],
     meta: loadMeta(),
     lastOutcome: "",
     trickleAcc: 0,
@@ -56,6 +58,7 @@ export function createGame(): Game {
 /** Full in-run reset (§2): every level/life starts the economy from scratch. */
 export function startLevel(g: Game): void {
   g.phase = "combat";
+  g.paused = true; // the skill tree opens (paused) at the start of every life
   g.level = g.meta.level;
   g.time = 0;
   g.duration = CONFIG.level.durationPerLevelSec * (g.level + 1);
@@ -83,6 +86,7 @@ export function startLevel(g: Game): void {
   g.towers = new Array(TOWER_SLOTS.length).fill(null);
   g.chains = new Map();
   g.floats = [];
+  g.rings = [];
   g.trickleAcc = 0;
   newQuestion(g);
 }
@@ -142,6 +146,7 @@ function endAttempt(g: Game, won: boolean): void {
 
 export function updateGame(g: Game, dt: number): void {
   if (g.phase !== "combat") return;
+  if (g.paused) return; // skill tree open — rendering and refreshUI keep running
   g.time += dt;
 
   updateQuestion(g, dt);
@@ -168,6 +173,8 @@ export function updateGame(g: Game, dt: number): void {
   g.troops = g.troops.filter((t) => t.hp > 0);
   for (const f of g.floats) f.t -= dt;
   g.floats = g.floats.filter((f) => f.t > 0);
+  for (const r of g.rings) r.t += dt;
+  g.rings = g.rings.filter((r) => r.t < r.dur);
 
   // Lose: base HP reaching 0 ends the attempt (§2)
   if (g.baseHp <= 0) {
