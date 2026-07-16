@@ -18,7 +18,7 @@ export const META_UPGRADES: MetaUpgradeDef[] = [
   { id: "softenProfit", name: "Cheaper profit upgrades", desc: "Softens the resource generation cost curve." },
   { id: "softenSlots", name: "Cheaper slot upgrades", desc: "Softens the in-game slot upgrade cost curve." },
   { id: "draftChoice", name: "Wider draft choice", desc: "Pick incoming enemy types from a wider offer." },
-  { id: "towerSlots", name: "Extra tower slots", desc: "+1 tower slot on the map per tier." },
+  { id: "towerSlots", name: "Extra tower slots", desc: "+1 to the purchasable tower-slot cap per tier." },
 ];
 
 export function metaTier(g: Game, id: string): number {

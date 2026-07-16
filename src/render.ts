@@ -3,7 +3,7 @@
 import { CONFIG } from "./config";
 import type { Enemy, Game } from "./types";
 import { WAYPOINTS, BASE_POS, TOWER_SLOTS } from "./path";
-import { availableSlotCount } from "./path";
+import { availableSlotCount, slotCap } from "./path";
 import { slotPos, chainHas, towerStats } from "./towers";
 
 const ENEMY_COLORS: [string, string][] = [
@@ -42,13 +42,24 @@ export function render(g: Game, ctx: CanvasRenderingContext2D): void {
   }
 
   // Tower slots
-  const avail = availableSlotCount(g.meta.tiers["towerSlots"] ?? 0);
+  const avail = availableSlotCount(g);
+  const cap = slotCap(g.meta.tiers["towerSlots"] ?? 0);
   for (let i = 0; i < TOWER_SLOTS.length; i++) {
     const [x, y] = TOWER_SLOTS[i];
     const t = g.towers[i];
-    if (i >= avail) {
+    if (i >= cap) {
+      // meta-locked: raise the cap with the meta "towerSlots" upgrade
       ctx.strokeStyle = "#2a3240"; ctx.setLineDash([4, 4]);
       ctx.strokeRect(x - 16, y - 16, 32, 32); ctx.setLineDash([]);
+      continue;
+    }
+    if (i >= avail) {
+      // purchasable-but-unbought: brighter dashed box with a $ glyph
+      ctx.strokeStyle = "#3a4454"; ctx.setLineDash([4, 4]);
+      ctx.strokeRect(x - 16, y - 16, 32, 32); ctx.setLineDash([]);
+      ctx.fillStyle = "#3a4454";
+      ctx.font = "12px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("$", x, y + 4);
       continue;
     }
     ctx.strokeStyle = "#3a4454";

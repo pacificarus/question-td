@@ -4,9 +4,9 @@
 import { CONFIG } from "./config";
 import type { Enemy, Game, Troop, TroopKind } from "./types";
 import { chance, uid } from "./util";
-import { posOnLane, PATH_LENGTH } from "./path";
+import { posOnLane, PATH_LENGTH, BASE_POS } from "./path";
 import { damageEnemy, killEnemy } from "./combat";
-import { has } from "./upgrades";
+import { has, upVal, barracksCount, barracksCadence } from "./upgrades";
 import { healerAurasAt } from "./towers";
 import { newBullet } from "./projectiles";
 
@@ -21,10 +21,12 @@ function makeTroop(g: Game, kind: TroopKind, mergeLevel = 0): Troop | null {
   let hp = stats.hp;
   let dmg = stats.dmg * (1 + (g.meta.tiers["troopDmg"] ?? 0) * CONFIG.meta.upgrades.troopDmg.per);
   let speed = stats.speed;
-  if (kind === "health" && has(g, "troops.health.aggro")) hp *= c.aggroHpMult;
+  if (kind === "health" && has(g, "troops.health.aggro")) hp *= upVal(g, "aggroHp");
   if (mergeLevel > 0) {
-    dmg *= Math.pow(c.mergeDmgMult, mergeLevel);
-    hp *= Math.pow(c.mergeHpMult, mergeLevel);
+    const mergeDmgMult = upVal(g, "mergePower");
+    const mergeHpMult = 1 + (mergeDmgMult - 1) * 0.75; // HP scales in step with damage power
+    dmg *= Math.pow(mergeDmgMult, mergeLevel);
+    hp *= Math.pow(mergeHpMult, mergeLevel);
   }
   if (kind === "wizard") { dmg *= c.wizard.dmgMult; hp *= c.wizard.hpMult; }
   const d = BARRACKS_D;
@@ -41,12 +43,28 @@ function makeTroop(g: Game, kind: TroopKind, mergeLevel = 0): Troop | null {
   return t;
 }
 
-/** Barracks: spawns on EVERY correct answer, regardless of the payout toggle. */
-export function barracksSpawn(g: Game): void {
-  if (!has(g, "troops.bar")) return;
-  const p5 = (g.buys["troopSpawn5"] ?? 0) * CONFIG.shop.troopSpawn5.per;
-  const n = chance(Math.min(p5, CONFIG.shop.troopSpawn5.cap)) ? 5 : 1;
-  for (let i = 0; i < n; i++) makeTroop(g, "basic");
+/**
+ * Barracks: deterministic answer cadence, ticked on every correct answer
+ * regardless of the payout toggle. Each owned building fires 1 troop (with a
+ * chance of a x5 surge, pre-existing bonus) whenever the shared cadence
+ * counter reaches 0. Wrong answers do NOT reset the counter — only the streak
+ * does (the wasted cycle is already the penalty). To make wrong answers reset
+ * it too, add `g.barracksCd = barracksCadence(g);` in submitAnswer's wrong branch.
+ */
+export function barracksAnswerTick(g: Game): void {
+  const count = barracksCount(g);
+  if (count === 0) return;
+  g.barracksCd--;
+  if (g.barracksCd > 0) return;
+  g.barracksCd = barracksCadence(g);
+  let total = 0;
+  for (let i = 0; i < count; i++) {
+    const p5 = (g.buys["troopSpawn5"] ?? 0) * CONFIG.shop.troopSpawn5.per;
+    const n = chance(Math.min(p5, CONFIG.shop.troopSpawn5.cap)) ? 5 : 1;
+    for (let j = 0; j < n; j++) makeTroop(g, "basic");
+    total += n;
+  }
+  g.floats.push({ x: BASE_POS.x, y: BASE_POS.y - 24, t: 1.0, text: `+${total} troop${total > 1 ? "s" : ""}`, color: "#7dd3fc" });
 }
 
 export function spendSpawnCost(kind: "basic" | "health" | "fast"): number {
@@ -74,7 +92,7 @@ export function damageTroop(g: Game, t: Troop, dmg: number, source: "enemy" | "f
   if (source === "enemy") {
     // Healer tower armor: troops in radius take reduced damage
     if (has(g, "towers.aoe.heal.armor") && healerAurasAt(g).some((a) => Math.hypot(t.x - a.x, t.y - a.y) <= a.radius)) {
-      dmg *= 1 - CONFIG.towers.healArmor;
+      dmg *= 1 - upVal(g, "troopArmor");
     }
   }
   t.hp -= dmg;
@@ -89,7 +107,7 @@ export function onTroopDeath(g: Game, t: Troop, source: "enemy" | "friendly"): v
     for (const e of g.enemies) {
       if (e.dead || Math.hypot(e.x - t.x, e.y - t.y) > c.bombRadius) continue;
       if (e.effects.includes("split")) killEnemy(g, e, { noSplit: true });
-      else damageEnemy(g, e, c.bombDmg, { source: "troop" });
+      else damageEnemy(g, e, upVal(g, "bombDmg"), { source: "troop" });
     }
     g.floats.push({ x: t.x, y: t.y, t: 0.5, text: "boom", color: "#f87171" });
   }
@@ -100,11 +118,12 @@ export function onTroopDeath(g: Game, t: Troop, source: "enemy" | "friendly"): v
 export function onFriendlyKillBenefits(g: Game, t: Troop): void {
   if (!has(g, "troops.bar.sac")) return;
   if (has(g, "troops.bar.sac.cur")) {
-    g.currency += CONFIG.troops.sacCurrency;
-    g.floats.push({ x: t.x, y: t.y, t: 0.7, text: `+${CONFIG.troops.sacCurrency}$`, color: "#fbbf24" });
+    const amt = upVal(g, "sacCur");
+    g.currency += amt;
+    g.floats.push({ x: t.x, y: t.y, t: 0.7, text: `+${amt}$`, color: "#fbbf24" });
   }
   if (has(g, "troops.bar.sac.pool")) {
-    g.pools.push({ x: t.x, y: t.y, t: CONFIG.troops.poolDurSec, dps: CONFIG.troops.poolDps, radius: CONFIG.troops.poolRadius });
+    g.pools.push({ x: t.x, y: t.y, t: CONFIG.troops.poolDurSec, dps: upVal(g, "poolDps"), radius: CONFIG.troops.poolRadius });
   }
 }
 
@@ -131,7 +150,7 @@ export function tryMerge(g: Game, killerId: number): void {
     const c = CONFIG.troops;
     for (const e of g.enemies) {
       if (e.dead || Math.hypot(e.x - killer.x, e.y - killer.y) > c.burstRadius) continue;
-      let dmg = c.burstDmgPerTier * level;
+      let dmg = upVal(g, "burstDmg") * level;
       if (e.dots.length > 0) {
         dmg += e.dots.reduce((s, dot) => s + dot.dps * dot.t, 0); // remaining DoT as instant damage
         e.dots = [];
@@ -151,7 +170,7 @@ function troopAttack(g: Game, t: Troop, e: Enemy): void {
   // Health 2a: slow AoE stun attack
   if (t.kind === "health" && has(g, "troops.health.stun")) {
     for (const o of g.enemies) {
-      if (!o.dead && Math.abs(o.d - t.d) < 40) o.atkCd = Math.max(o.atkCd, CONFIG.troops.stunDurSec);
+      if (!o.dead && Math.abs(o.d - t.d) < 40) o.atkCd = Math.max(o.atkCd, upVal(g, "stunDur"));
     }
   }
 }

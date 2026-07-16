@@ -1,6 +1,7 @@
 // The single fixed enemy path and fixed tower slot positions.
 // Enemies spawn at d=0 (top) and walk to d=PATH_LENGTH (the base, bottom).
 import { CONFIG } from "./config";
+import type { Game } from "./types";
 
 // Snaking polyline from the top-left down to the base at the bottom center.
 export const WAYPOINTS: [number, number][] = [
@@ -68,8 +69,9 @@ export function posOnLane(d: number, lane: number): { x: number; y: number } {
   return { x: p.x + n.x * offset, y: p.y + n.y * offset };
 }
 
-// All possible tower slot positions; the first CONFIG.map.baseTowerSlots are
-// available by default, the rest unlock via the meta "towerSlots" upgrade.
+// All possible tower slot positions. Slots are bought in-run with currency (the
+// "towerSlot" shop item, unlocked in index order); the meta "towerSlots" upgrade
+// raises the purchasable cap. g.buys resets each level, so slots re-lock per run.
 export const TOWER_SLOTS: [number, number][] = [
   [250, 180],
   [600, 180],
@@ -81,6 +83,12 @@ export const TOWER_SLOTS: [number, number][] = [
   [600, 465],
 ];
 
-export function availableSlotCount(metaSlotTier: number): number {
+/** Max number of slots that can ever be purchased given the meta tier. */
+export function slotCap(metaSlotTier: number): number {
   return Math.min(TOWER_SLOTS.length, CONFIG.map.baseTowerSlots + metaSlotTier);
+}
+
+/** Slots actually usable now: purchased so far, capped by the meta cap. */
+export function availableSlotCount(g: Game): number {
+  return Math.min(g.buys["towerSlot"] ?? 0, slotCap(g.meta.tiers["towerSlots"] ?? 0));
 }

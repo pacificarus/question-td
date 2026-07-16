@@ -2,7 +2,7 @@
 // free — power comes from level-point unlocks + currency activation.
 import { CONFIG } from "./config";
 import type { Enemy, Game, TowerInstance } from "./types";
-import { NODE_MAP, has, towerRangeMult, towerRateMult } from "./upgrades";
+import { NODE_MAP, has, towerRangeMult, towerRateMult, upVal } from "./upgrades";
 import { TOWER_SLOTS, BASE_POS, PATH_LENGTH } from "./path";
 import { newBullet, launchFriendlyBoulder } from "./projectiles";
 import { damageEnemy } from "./combat";
@@ -22,13 +22,13 @@ export function variantChain(variant: string): string[] {
 
 export const chainHas = (t: TowerInstance, frag: string) => variantChain(t.variant).some((id) => id.includes(frag));
 
-/** Variants of a type the player can place right now (activated nodes only). */
+/** Variants of a type the player can place right now (unlocked nodes only). */
 export function placeableVariants(g: Game, type: "proj" | "aoe"): { variant: string; label: string }[] {
   if (!has(g, "towers.base")) return [];
   const out: { variant: string; label: string }[] = [];
-  // The plain tower type is placeable only once its own type node is activated.
+  // The plain tower type is placeable only once its own type node is unlocked.
   if (has(g, `towers.${type}`)) out.push({ variant: type, label: type === "proj" ? "Projectile" : "AoE" });
-  for (const id of g.activated) {
+  for (const id of g.unlocked) {
     if (id.startsWith(`towers.${type}.`)) out.push({ variant: id, label: NODE_MAP.get(id)!.name });
   }
   return out;
@@ -40,7 +40,7 @@ export function towerStats(g: Game, t: TowerInstance): { dmg: number; interval: 
     const c = CONFIG.towers.proj;
     let dmg = c.dmg * metaDmg;
     let interval = c.fireInterval;
-    if (chainHas(t, "heavy")) { dmg *= CONFIG.towers.heavy.dmgMult; interval *= CONFIG.towers.heavy.intervalMult; }
+    if (chainHas(t, "heavy")) { dmg *= upVal(g, "heavyDmg"); interval *= CONFIG.towers.heavy.intervalMult; }
     return { dmg, interval: interval / towerRateMult(g), range: c.range * towerRangeMult(g) };
   }
   const c = CONFIG.towers.aoe;
@@ -90,9 +90,9 @@ function fireTower(g: Game, t: TowerInstance): void {
       dmg: stats.dmg,
       source: "tower",
       speed: 380,
-      critChance: crit ? CONFIG.towers.crit.chance : 0,
+      critChance: crit ? upVal(g, "towerCrit") : 0,
       critMult: CONFIG.towers.crit.mult,
-      bounces: crit ? CONFIG.towers.crit.bounces : 0,
+      bounces: crit ? Math.round(upVal(g, "towerCritBounces")) : 0,
       execute: chainHas(t, "exec"),
       addVuln: chainHas(t, "heavy.vuln"),
     });
@@ -131,7 +131,7 @@ export function updateTowers(g: Game, dt: number): void {
       const p = slotPos(t.slot);
       for (const tr of g.troops) {
         if (tr.hp > 0 && tr.hp < tr.maxHp && Math.hypot(tr.x - p.x, tr.y - p.y) <= CONFIG.towers.healer.radius) {
-          tr.hp = Math.min(tr.maxHp, tr.hp + CONFIG.towers.healer.healPerSec * dt);
+          tr.hp = Math.min(tr.maxHp, tr.hp + upVal(g, "healRate") * dt);
         }
       }
       continue;
@@ -141,7 +141,7 @@ export function updateTowers(g: Game, dt: number): void {
     if (t.type === "proj" && chainHas(t, "boulder")) {
       t.boulderCd -= dt;
       if (t.boulderCd <= 0) {
-        t.boulderCd = CONFIG.towers.boulder.interval;
+        t.boulderCd = upVal(g, "boulderRate");
         launchFriendlyBoulder(g);
       }
     }

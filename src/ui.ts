@@ -6,10 +6,10 @@ import { CONFIG } from "./config";
 import type { Game } from "./types";
 import { fmt, fmtTime } from "./util";
 import { submitAnswer } from "./question";
-import { SHOP_ITEMS, timerTierCost, buyTimerTier, has } from "./upgrades";
+import { SHOP_ITEMS, ShopCat, timerTierCost, buyTimerTier, has, autoSpinCost, buyAutoSpinTier, barracksCount } from "./upgrades";
 import { initSkillTree, openSkillTree, refreshSkillTree } from "./skilltree";
 import { placeableVariants } from "./towers";
-import { TOWER_SLOTS, availableSlotCount } from "./path";
+import { TOWER_SLOTS, availableSlotCount, slotCap } from "./path";
 import { spendSpawn, spendSpawnCost } from "./troops";
 import { META_UPGRADES, metaCost, metaTier, buyMeta } from "./meta";
 import { startLevel, pickDraft } from "./game";
@@ -27,6 +27,16 @@ let panelUpdaters: (() => void)[] = [];
 let overlayPhase = "";
 let hudEls: Record<string, HTMLElement> = {};
 let shopSignature = "";
+// Shop-panel collapsible sections: survives rebuilds (module scope), resets on
+// reload. "points" = the level-point rows (timer window, auto-spin); the rest
+// mirror ShopCat. All open by default.
+const openCats = new Set<string>(["points", "economy", "towers", "slots", "troops"]);
+const SHOP_CATS: { cat: ShopCat; label: string }[] = [
+  { cat: "economy", label: "Economy" },
+  { cat: "towers", label: "Towers" },
+  { cat: "slots", label: "Slots" },
+  { cat: "troops", label: "Troops" },
+];
 
 function el(tag: string, cls?: string, text?: string): HTMLElement {
   const e = document.createElement(tag);
@@ -97,8 +107,8 @@ export function initUI(g: Game): void {
     const rect = canvas.getBoundingClientRect();
     const x = ((ev.clientX - rect.left) / rect.width) * canvas.width;
     const y = ((ev.clientY - rect.top) / rect.height) * canvas.height;
-    const avail = availableSlotCount(g.meta.tiers["towerSlots"] ?? 0);
-    for (let i = 0; i < avail; i++) {
+    const cap = slotCap(g.meta.tiers["towerSlots"] ?? 0);
+    for (let i = 0; i < cap; i++) {
       const [sx, sy] = TOWER_SLOTS[i];
       if (Math.abs(x - sx) < 20 && Math.abs(y - sy) < 20) { openTowerPopup(g, i, sx, sy); return; }
     }
@@ -118,7 +128,24 @@ function openTowerPopup(g: Game, slot: number, sx: number, sy: number): void {
   pop.style.left = `${Math.min(sx + 24, 720)}px`;
   pop.style.top = `${Math.max(8, sy - 40)}px`;
   if (!has(g, "towers.base")) {
-    pop.appendChild(el("div", "muted", "Unlock & activate Towers first"));
+    pop.appendChild(el("div", "muted", "Unlock Towers in the skill tree first"));
+    return;
+  }
+  const avail = availableSlotCount(g);
+  if (slot >= avail) {
+    // Locked slot: buying always unlocks the lowest locked index (= avail).
+    const it = SHOP_ITEMS.find((i) => i.id === "towerSlot")!;
+    const next = avail;
+    pop.appendChild(el("div", "muted",
+      slot === next ? "Locked slot" : `Locked slot — unlocks slot ${next + 1} first`));
+    const cost = it.cost(g);
+    const b = el("button", "", `Buy next slot (${fmt(cost)}$)`) as HTMLButtonElement;
+    b.disabled = it.maxed(g) || g.currency < cost;
+    b.onclick = () => {
+      if (!it.maxed(g) && g.currency >= it.cost(g)) { g.currency -= it.cost(g); it.buy(g); }
+      pop.classList.add("hidden");
+    };
+    pop.appendChild(b);
     return;
   }
   pop.appendChild(el("div", "muted", `Slot ${slot + 1} — building is free`));
@@ -143,62 +170,134 @@ function openTowerPopup(g: Game, slot: number, sx: number, sy: number): void {
   }
 }
 
+// A collapsible section header: "▸/▾ {label} ({badgeCount})". Toggling sets
+// panelDirty (full rebuild) rather than mutating inline, per the panel's
+// existing rebuild discipline; the badge count stays live via panelUpdaters.
+function buildCatHeader(root: HTMLElement, key: string, label: string, countFn: () => number): void {
+  const header = el("button", "shop-cat") as HTMLButtonElement;
+  const update = () => {
+    header.innerHTML = "";
+    header.appendChild(document.createTextNode(`${openCats.has(key) ? "▾" : "▸"} ${label} `));
+    header.appendChild(el("span", "badge", String(countFn())));
+  };
+  header.onclick = () => {
+    if (openCats.has(key)) openCats.delete(key); else openCats.add(key);
+    panelDirty = true;
+  };
+  update();
+  root.appendChild(header);
+  panelUpdaters.push(update);
+}
+
+function buildShopItemRow(g: Game, root: HTMLElement, it: (typeof SHOP_ITEMS)[number]): void {
+  const row = el("div", "shop-row");
+  const left = el("div");
+  left.appendChild(el("div", "", it.name));
+  left.appendChild(el("div", "desc", it.desc));
+  const b = el("button") as HTMLButtonElement;
+  row.append(left, b);
+  root.appendChild(row);
+  const update = () => {
+    if (it.maxed(g)) { b.textContent = "MAX"; b.disabled = true; return; }
+    const c = it.cost(g);
+    const count = g.buys[it.id] ?? 0;
+    b.textContent = `${fmt(c)}$${count > 0 ? ` (${count})` : ""}`;
+    b.disabled = g.currency < c;
+    b.onclick = () => {
+      if (g.currency >= it.cost(g) && !it.maxed(g)) { g.currency -= it.cost(g); it.buy(g); update(); }
+    };
+  };
+  update();
+  panelUpdaters.push(update);
+}
+
 // ---------------------------------------------------------------------------
 function buildShopPanel(g: Game, root: HTMLElement): void {
   root.appendChild(el("h3", "", "In-game upgrades (currency) — live, no pause"));
 
-  // Timer-window purchases: the one LEVEL POINT purchase inside this menu (§4)
-  {
-    const row = el("div", "shop-row");
-    const left = el("div");
-    left.appendChild(el("div", "", "Shorter question timer"));
-    const d = el("div", "desc");
-    left.appendChild(d);
-    const b = el("button") as HTMLButtonElement;
-    row.append(left, b);
-    root.appendChild(row);
-    const update = () => {
-      const tiers = CONFIG.timer.windowTiers;
-      d.textContent = `Window: ${tiers[g.timerTier]}s${g.timerTier < tiers.length - 1 ? ` → next: ${tiers[g.timerTier + 1]}s` : ""} (sequential)`;
-      const cost = timerTierCost(g);
-      if (cost === null) { b.textContent = "MAX"; b.disabled = true; }
-      else {
-        b.textContent = `${cost} pt${cost > 1 ? "s" : ""}`;
-        b.className = "cost-pt";
-        b.disabled = g.points < cost;
-        b.onclick = () => { buyTimerTier(g); update(); };
-      }
-    };
-    update();
-    panelUpdaters.push(update);
+  // --- Level points section: the two sequential point purchases. ---
+  const showAutoSpin = has(g, "slots.base");
+  buildCatHeader(root, "points", "Level points", () => {
+    let n = 0;
+    const tc = timerTierCost(g);
+    if (tc !== null && g.points >= tc) n++;
+    if (showAutoSpin) {
+      const ac = autoSpinCost(g);
+      if (ac !== null && g.points >= ac) n++;
+    }
+    return n;
+  });
+  if (openCats.has("points")) {
+    // Timer-window purchases: the one LEVEL POINT purchase inside this menu (§4)
+    {
+      const row = el("div", "shop-row");
+      const left = el("div");
+      left.appendChild(el("div", "", "Shorter question timer"));
+      const d = el("div", "desc");
+      left.appendChild(d);
+      const b = el("button") as HTMLButtonElement;
+      row.append(left, b);
+      root.appendChild(row);
+      const update = () => {
+        const tiers = CONFIG.timer.windowTiers;
+        d.textContent = `Window: ${tiers[g.timerTier]}s${g.timerTier < tiers.length - 1 ? ` → next: ${tiers[g.timerTier + 1]}s` : ""} (sequential)`;
+        const cost = timerTierCost(g);
+        if (cost === null) { b.textContent = "MAX"; b.disabled = true; }
+        else {
+          b.textContent = `${cost} pt${cost > 1 ? "s" : ""}`;
+          b.className = "cost-pt";
+          b.disabled = g.points < cost;
+          b.onclick = () => { buyTimerTier(g); update(); };
+        }
+      };
+      update();
+      panelUpdaters.push(update);
+    }
+
+    // Auto-spin cadence: sequential LEVEL POINT purchase, same shape as the
+    // timer-window row above. Only shown once Slots is unlocked.
+    if (showAutoSpin) {
+      const row = el("div", "shop-row");
+      const left = el("div");
+      left.appendChild(el("div", "", "Auto-spin"));
+      const d = el("div", "desc");
+      left.appendChild(d);
+      const b = el("button") as HTMLButtonElement;
+      row.append(left, b);
+      root.appendChild(row);
+      const update = () => {
+        const cadences = CONFIG.timer.autoSpinCadences;
+        const tier = g.autoSpinTier;
+        d.textContent = tier === 0 ? `off → every ${cadences[0]} answers`
+          : tier < cadences.length ? `every ${cadences[tier - 1]} → every ${cadences[tier]} answers`
+          : `every ${cadences[tier - 1]} answers (max)`;
+        const cost = autoSpinCost(g);
+        if (cost === null) { b.textContent = "MAX"; b.disabled = true; }
+        else {
+          b.textContent = `${cost} pt${cost > 1 ? "s" : ""}`;
+          b.className = "cost-pt";
+          b.disabled = g.points < cost;
+          b.onclick = () => { buyAutoSpinTier(g); update(); };
+        }
+      };
+      update();
+      panelUpdaters.push(update);
+    }
   }
 
-  for (const it of SHOP_ITEMS) {
-    if (!it.visible(g)) continue;
-    const row = el("div", "shop-row");
-    const left = el("div");
-    left.appendChild(el("div", "", it.name));
-    left.appendChild(el("div", "desc", it.desc));
-    const b = el("button") as HTMLButtonElement;
-    row.append(left, b);
-    root.appendChild(row);
-    const update = () => {
-      if (it.maxed(g)) { b.textContent = "MAX"; b.disabled = true; return; }
-      const c = it.cost(g);
-      const count = g.buys[it.id] ?? 0;
-      b.textContent = `${fmt(c)}$${count > 0 ? ` (${count})` : ""}`;
-      b.disabled = g.currency < c;
-      b.onclick = () => {
-        if (g.currency >= it.cost(g) && !it.maxed(g)) { g.currency -= it.cost(g); it.buy(g); update(); }
-      };
-    };
-    update();
-    panelUpdaters.push(update);
+  // --- Economy / Towers / Slots / Troops: collapsible currency-item sections. ---
+  for (const { cat, label } of SHOP_CATS) {
+    const items = SHOP_ITEMS.filter((it) => it.cat === cat && it.visible(g));
+    if (items.length === 0) continue; // skip sections with nothing to show
+    buildCatHeader(root, cat, label, () => items.filter((it) => !it.maxed(g) && it.cost(g) <= g.currency).length);
+    if (openCats.has(cat)) {
+      for (const it of items) buildShopItemRow(g, root, it);
+    }
   }
 }
 
 function shopSig(g: Game): string {
-  return SHOP_ITEMS.map((it) => (it.visible(g) ? "1" : "0")).join("");
+  return SHOP_ITEMS.map((it) => (it.visible(g) ? "1" : "0")).join("") + (has(g, "slots.base") ? "1" : "0");
 }
 
 // ---------------------------------------------------------------------------
@@ -219,7 +318,7 @@ function refreshPanel(g: Game): void {
     close.onclick = () => { panel = "none"; };
     root.appendChild(close);
     if (panel === "shop") buildShopPanel(g, root);
-    else if (panel === "playtest") buildPlaytestPanel(g, root);
+    else if (panel === "playtest") buildPlaytestPanel(g, root, (fn) => panelUpdaters.push(fn));
   } else {
     for (const u of panelUpdaters) u();
   }
@@ -363,9 +462,21 @@ export function refreshUI(g: Game): void {
       }
     }
     const info = sbox.querySelector(".slot-info") as HTMLElement;
-    info.textContent = `queued spins: ${g.slots.queue}${g.slots.lastJackpot >= 2 ? ` — jackpot ×${g.slots.lastJackpot}!` : ""}`;
+    info.textContent = `queued spins: ${g.slots.queue}${g.slots.lastJackpot >= 2 ? ` — jackpot ×${g.slots.lastJackpot}!` : ""}`
+      + (g.autoSpinTier > 0 ? ` · auto-spin in ${g.autoSpinCd}` : "");
   } else {
     sbox.classList.add("hidden");
+  }
+
+  // Barracks anticipation: always-visible countdown to the next deterministic fire.
+  const barracksCd = $("barracks-cd");
+  const count = barracksCount(g);
+  if (count > 0) {
+    barracksCd.classList.remove("hidden");
+    barracksCd.textContent = `🏕️ ×${count} — next troop${count > 1 ? "s" : ""} in ${g.barracksCd} answer${g.barracksCd === 1 ? "" : "s"}`;
+    barracksCd.classList.toggle("cd-ready", g.barracksCd === 1);
+  } else {
+    barracksCd.classList.add("hidden");
   }
 
   // Spawn buttons

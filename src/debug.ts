@@ -19,9 +19,11 @@ export function installDebugHooks(g: Game): void {
       streak: g.streak,
       toggle: g.toggle,
       timerTier: g.timerTier,
+      barracksCd: g.barracksCd,
+      autoSpinTier: g.autoSpinTier,
+      autoSpinCd: g.autoSpinCd,
       draftPool: [...g.draftPool],
       unlocked: [...g.unlocked],
-      activated: [...g.activated],
       buys: { ...g.buys },
       meta: JSON.parse(JSON.stringify(g.meta)),
       counts: {

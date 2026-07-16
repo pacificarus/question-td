@@ -5,8 +5,8 @@ import { CONFIG } from "./config";
 import type { Game } from "./types";
 import { randInt } from "./util";
 import { currencyCyclePayout, has } from "./upgrades";
-import { barracksSpawn } from "./troops";
-import { queueSpin } from "./slots";
+import { barracksAnswerTick } from "./troops";
+import { queueSpin, autoSpinTick } from "./slots";
 
 export function currentWindow(g: Game): number {
   return CONFIG.timer.windowTiers[g.timerTier];
@@ -46,7 +46,10 @@ export function submitAnswer(g: Game, text: string): "correct" | "wrong" | "lock
   if (!Number.isNaN(val) && val === q.a * q.b) {
     q.answered = true;
     g.streak++;
-    barracksSpawn(g); // barracks triggers on correct answers regardless of toggle (§7)
+    // Cadence counters tick on every correct answer regardless of the payout
+    // toggle; wrong answers deliberately don't reset them (only the streak does).
+    barracksAnswerTick(g);
+    autoSpinTick(g);
     return "correct";
   }
   // Wrong: only costs the wasted cycle — flash and restart with a new question

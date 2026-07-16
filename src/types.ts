@@ -171,9 +171,11 @@ export interface Game {
   streak: number; // consecutive correct answers
   question: QuestionState;
   timerTier: number; // 0..4
+  barracksCd: number; // correct answers remaining until barracks buildings fire
+  autoSpinTier: number; // 0..4, level-point auto-spin cadence tier
+  autoSpinCd: number; // correct answers remaining until the next auto-spin
   slots: SlotState;
-  unlocked: Set<string>; // level-point path unlocks
-  activated: Set<string>; // currency-activated nodes
+  unlocked: Set<string>; // level-point path unlocks (unlock = effect on)
   buys: Record<string, number>; // repeatable shop purchase counts
   draftPool: EnemyEffect[];
   draftsDone: number;

@@ -3,6 +3,7 @@
 import { CONFIG } from "./config";
 import type { Game } from "./types";
 import { addPlusProj, addSpecialSymbol } from "./slots";
+import { slotCap } from "./path";
 
 export type SystemId = "slots" | "towers" | "troops";
 
@@ -50,16 +51,16 @@ export const NODES: TreeNode[] = [
   // Depth 1 buys a tower TYPE (placeable, no secondary upgrades); depth 2/3 add
   // upgrades on top of it.
   N("towers.base", "towers", 0, null, null, "🏰", "Towers", "Opens the tower branch — buy a tower type next."),
-  N("towers.proj", "towers", 1, "towers.base", null, "🏹", "Projectile tower", "Single-target tower. Placeable once activated."),
-  N("towers.proj.crit", "towers", 2, "towers.proj", null, "🎯", "Projectile: Crit", "Chance to crit; projectiles ricochet 3 times."),
-  N("towers.proj.crit.exec", "towers", 3, "towers.proj.crit", null, "🗡️", "Execute", "Instantly kill enemies at 10% HP."),
+  N("towers.proj", "towers", 1, "towers.base", null, "🏹", "Projectile tower", "Single-target tower. Placeable once unlocked."),
+  N("towers.proj.crit", "towers", 2, "towers.proj", null, "🎯", "Projectile: Crit", "Chance to crit; projectiles can ricochet; chance and bounces scale in the shop."),
+  N("towers.proj.crit.exec", "towers", 3, "towers.proj.crit", null, "🗡️", "Execute", "Instantly kill enemies at low HP (threshold upgradable)."),
   N("towers.proj.crit.share", "towers", 3, "towers.proj.crit", null, "📡", "Share range", "All towers gain bonus range while this tower is placed."),
   N("towers.proj.heavy", "towers", 2, "towers.proj", null, "🔨", "Projectile: Heavy", "Huge single-target damage, low fire rate."),
   N("towers.proj.heavy.boulder", "towers", 3, "towers.proj.heavy", null, "🪨", "Friendly boulder", "Periodically rolls a piercing boulder up the path. Grinds against enemy boulders. Crushes your troops."),
   N("towers.proj.heavy.vuln", "towers", 3, "towers.proj.heavy", null, "💉", "Shot vulnerability", "Hits add stacks increasing damage taken (pool shared with the slot version)."),
-  N("towers.aoe", "towers", 1, "towers.base", null, "🌀", "AoE tower", "Pulses damage around itself. Placeable once activated."),
+  N("towers.aoe", "towers", 1, "towers.base", null, "🌀", "AoE tower", "Pulses damage around itself. Placeable once unlocked."),
   N("towers.aoe.heal", "towers", 2, "towers.aoe", null, "💚", "AoE: Healer", "Heals troops in radius instead of attacking."),
-  N("towers.aoe.heal.mark", "towers", 3, "towers.aoe.heal", null, "✴️", "Crit marks", "Troop attacks in radius mark enemies for 3× crit damage."),
+  N("towers.aoe.heal.mark", "towers", 3, "towers.aoe.heal", null, "✴️", "Crit marks", "Troop attacks in radius mark enemies for amplified crit damage."),
   N("towers.aoe.heal.armor", "towers", 3, "towers.aoe.heal", null, "🦺", "Troop armor", "Troops in radius take reduced damage."),
   N("towers.aoe.chain", "towers", 2, "towers.aoe", null, "⛓️", "AoE: Chain", "Chains blasted enemies together to share partial damage (AoE triggers the chain once)."),
   N("towers.aoe.chain.slow", "towers", 3, "towers.aoe.chain", null, "🐌", "Death slow", "A chained death applies a stacking slow to the others."),
@@ -79,7 +80,7 @@ export const NODES: TreeNode[] = [
   N("troops.health.stun", "troops", 3, "troops.health", "troops.h2", "💫", "Stun attack", "Slow AoE stun attack."),
   N("troops.health.aggro", "troops", 3, "troops.health", "troops.h2", "🧲", "Aggro", "Draws ranged fire and gains even more HP."),
   N("troops.fast", "troops", 2, "troops.spend", null, "👟", "Fast unit", "Spend-to-spawn extremely fast troop."),
-  N("troops.fast.vuln", "troops", 3, "troops.fast", "troops.f2", "🏷️", "Vulnerable mark", "Marks targets: +20% damage taken, 100% crit rate against them."),
+  N("troops.fast.vuln", "troops", 3, "troops.fast", "troops.f2", "🏷️", "Vulnerable mark", "Marks targets: take extra damage and are always crit."),
   N("troops.fast.bomb", "troops", 3, "troops.fast", "troops.f2", "💣", "Suicide bomber", "Explodes on death; kills Split enemies outright (no children)."),
 ];
 
@@ -97,21 +98,16 @@ export function childrenOf(id: string): TreeNode[] {
   return CHILDREN_MAP.get(id) ?? [];
 }
 
-export const nodePointCost = (n: TreeNode) => (n.depth === 0 ? 1 : n.depth);
+export const nodePointCost = (n: TreeNode) => n.depth;
 
-export function nodeCurrencyCost(n: TreeNode): number {
-  const arr = CONFIG.activation[n.system];
-  return arr[Math.min(n.depth, arr.length - 1)];
-}
+/** Gameplay gate: unlocking a node with points turns its effect on immediately. */
+export const has = (g: Game, id: string) => g.unlocked.has(id);
 
-/** Gameplay checks use this: a node only has an effect once activated. */
-export const has = (g: Game, id: string) => g.activated.has(id);
-
-export type NodeStatus = "active" | "unlocked" | "available" | "locked";
+// "active" = owned/unlocked (name kept so skill-tree CSS keys off st-active).
+export type NodeStatus = "active" | "available" | "locked";
 
 export function nodeStatus(g: Game, id: string): NodeStatus {
-  if (g.activated.has(id)) return "active";
-  if (g.unlocked.has(id)) return "unlocked";
+  if (g.unlocked.has(id)) return "active";
   const n = NODE_MAP.get(id)!;
   if (n.parent && !g.unlocked.has(n.parent)) return "locked";
   // Path exclusivity: a sibling in the same group already chosen locks this node.
@@ -133,14 +129,11 @@ export function unlockNode(g: Game, id: string): boolean {
   return true;
 }
 
-export function activateNode(g: Game, id: string): boolean {
-  const n = NODE_MAP.get(id);
-  if (!n || nodeStatus(g, id) !== "unlocked") return false;
-  const cost = nodeCurrencyCost(n);
-  if (g.currency < cost) return false;
-  g.currency -= cost;
-  g.activated.add(id);
-  return true;
+/** Effective value of a node-scaled stat: unlock base + buys, clamped toward cap. */
+export function upVal(g: Game, id: string): number {
+  const c = CONFIG.nodeShop[id];
+  const v = c.start + (g.buys[id] ?? 0) * c.per;
+  return c.per >= 0 ? Math.min(v, c.cap) : Math.max(v, c.cap);
 }
 
 // ---------------------------------------------------------------------------
@@ -148,10 +141,13 @@ export function activateNode(g: Game, id: string): boolean {
 // upgrades can soften).
 // ---------------------------------------------------------------------------
 
+export type ShopCat = "economy" | "towers" | "slots" | "troops";
+
 export interface ShopItem {
   id: string;
   name: string;
   desc: string;
+  cat: ShopCat; // shop-panel section
   soften: string | null; // meta tier key softening this curve
   visible: (g: Game) => boolean;
   maxed: (g: Game) => boolean;
@@ -174,6 +170,7 @@ const item = (
   id: string,
   name: string,
   desc: string,
+  cat: ShopCat,
   soften: string | null,
   visible: (g: Game) => boolean,
   maxed: (g: Game) => boolean,
@@ -183,6 +180,7 @@ const item = (
   id,
   name,
   desc,
+  cat,
   soften,
   visible,
   maxed,
@@ -199,39 +197,129 @@ const troopsOn = (g: Game) => has(g, "troops.base");
 const always = () => true;
 const never = () => false;
 
+// Barracks-as-buildings (deterministic answer cadence, no chance involved).
+// Defined here (not troops.ts) so both troops.ts and the shop items below can
+// use them without upgrades.ts importing troops.ts (troops.ts already imports
+// from upgrades.ts — importing the other way would cycle).
+export const barracksCount = (g: Game) => (has(g, "troops.bar") ? 1 + (g.buys["barracksBuilding"] ?? 0) : 0);
+export const barracksCadence = (g: Game) =>
+  Math.max(CONFIG.troops.barracks.cadenceMin, CONFIG.troops.barracks.cadenceStart - (g.buys["barracksCadence"] ?? 0));
+
 export const SHOP_ITEMS: ShopItem[] = [
-  item("resourceGen", "Resource generation", "Increases currency income.", "softenProfit", always, never, () => CONFIG.shop.resourceGen),
-  item("baseHp", "Base health", `+HP to the base (also heals).`, null, always, never, () => CONFIG.shop.baseHp, (g) => {
+  item("resourceGen", "Resource generation", "Increases currency income.", "economy", "softenProfit", always, never, () => CONFIG.shop.resourceGen),
+  item("baseHp", "Base health", `+HP to the base (also heals).`, "economy", null, always, never, () => CONFIG.shop.baseHp, (g) => {
     g.baseMaxHp += CONFIG.shop.baseHp.hpPerBuy;
     g.baseHp += CONFIG.shop.baseHp.hpPerBuy;
   }),
-  item("towerRange", "Range", "All towers and the base gain +10% range.", "softenTower", towersOn, never, () => CONFIG.shop.towerRange),
-  item("towerRate", "Fire rate", "All towers and the base fire +10% faster.", "softenTower", towersOn, never, () => CONFIG.shop.towerRate),
-  item("slotProj", "+1 projectile", "A random number symbol fires +1 projectile (1–5 pool: chance to hit twice).", "softenSlots", slotsOn, never, () => CONFIG.shop.slotProj, (g) => addPlusProj(g)),
-  item("slotSpecial", "Special symbol", "A special symbol replaces a random number.", "softenSlots", slotsOn, never, () => CONFIG.shop.slotSpecial, (g) => addSpecialSymbol(g)),
+  item("towerRange", "Range", "All towers and the base gain +10% range.", "towers", "softenTower", towersOn, never, () => CONFIG.shop.towerRange),
+  item("towerRate", "Fire rate", "All towers and the base fire +10% faster.", "towers", "softenTower", towersOn, never, () => CONFIG.shop.towerRate),
   item(
-    "slotReel", "More reels", "Adds a reel (max 5).", "softenSlots", slotsOn,
+    "towerSlot", "Tower slot", "Unlocks the next tower slot on the map (resets each level).",
+    "towers", "softenTower", towersOn,
+    (g) => (g.buys["towerSlot"] ?? 0) >= slotCap(g.meta.tiers["towerSlots"] ?? 0),
+    () => CONFIG.shop.towerSlot
+  ),
+  item("slotProj", "+1 projectile", "A random number symbol fires +1 projectile (1–5 pool: chance to hit twice).", "slots", "softenSlots", slotsOn, never, () => CONFIG.shop.slotProj, (g) => addPlusProj(g)),
+  item("slotSpecial", "Special symbol", "A special symbol replaces a random number.", "slots", "softenSlots", slotsOn, never, () => CONFIG.shop.slotSpecial, (g) => addSpecialSymbol(g)),
+  item(
+    "slotReel", "More reels", "Adds a reel (max 5).", "slots", "softenSlots", slotsOn,
     (g) => g.slots.reels.length >= CONFIG.shop.slotReel.max,
     () => CONFIG.shop.slotReel,
     (g) => { if (g.slots.reels.length < CONFIG.shop.slotReel.max) g.slots.reels.push({ symbol: "?", stopped: true }); }
   ),
   item(
-    "slotRespin", "Free respin", "+6% chance a spin immediately fires a bonus spin.", "softenSlots", slotsOn,
+    "slotRespin", "Free respin", "+6% chance a spin immediately fires a bonus spin.", "slots", "softenSlots", slotsOn,
     (g) => (g.buys["slotRespin"] ?? 0) * CONFIG.shop.slotRespin.per >= CONFIG.shop.slotRespin.cap,
     () => CONFIG.shop.slotRespin
   ),
   item(
-    "troopSpawn2", "Double spawn", "Chance spend-to-spawn spawns 2.", "softenTroop",
+    "troopSpawn2", "Double spawn", "Chance spend-to-spawn spawns 2.", "troops", "softenTroop",
     (g) => troopsOn(g) && (has(g, "troops.health") || has(g, "troops.fast")),
     (g) => (g.buys["troopSpawn2"] ?? 0) * CONFIG.shop.troopSpawn2.per >= CONFIG.shop.troopSpawn2.cap,
     () => CONFIG.shop.troopSpawn2
   ),
   item(
-    "troopSpawn5", "Barracks surge", "Chance the barracks spawns 5.", "softenTroop", troopsOn,
+    "troopSpawn5", "Barracks surge", "Chance the barracks spawns 5.", "troops", "softenTroop", troopsOn,
     (g) => (g.buys["troopSpawn5"] ?? 0) * CONFIG.shop.troopSpawn5.per >= CONFIG.shop.troopSpawn5.cap,
     () => CONFIG.shop.troopSpawn5
   ),
+  item(
+    "barracksBuilding", "Barracks building", "+1 barracks — each building spawns a troop when the cadence fires.",
+    "troops", "softenTroop", (g) => has(g, "troops.bar"),
+    (g) => barracksCount(g) >= CONFIG.troops.barracks.maxBuildings,
+    () => CONFIG.shop.barracksBuilding
+  ),
+  item(
+    "barracksCadence", "Barracks drill", "Barracks fire 1 answer sooner (every 5 → 4 → …).",
+    "troops", "softenTroop", (g) => has(g, "troops.bar"),
+    (g) => barracksCadence(g) <= CONFIG.troops.barracks.cadenceMin,
+    () => CONFIG.shop.barracksCadence,
+    (g) => { g.barracksCd = Math.min(g.barracksCd, barracksCadence(g)); } // buying mid-countdown feels immediate
+  ),
 ];
+
+// --- Node-scaling shop items (§ squeeze-and-release): each appears once its node
+// is unlocked and steps its stat by nodeShop[id].per per buy, up to cap. The
+// generator handles soften keying and cap-maxed logic; `orNode` lets an item
+// straddle two gate nodes (shared vuln pool); `soften` overrides the automatic
+// system-prefix soften key when an item doesn't belong to a single system.
+interface NodeItemDef {
+  id: string; node: string; orNode?: string; soften?: string | null; cat?: ShopCat;
+  name: string; desc: string; hideIf?: (g: Game) => boolean;
+}
+const NODE_ITEMS: NodeItemDef[] = [
+  // Slots
+  { id: "ricoBounces", node: "slots.r15.rico", name: "Ricochet bounces", desc: "+1 ricochet bounce per buy." },
+  { id: "slotCrit", node: "slots.r15.rico.crit", name: "Slot crit chance", desc: "+5% slot crit chance per buy." },
+  { id: "nukeDmg", node: "slots.r15.rico.nuke", name: "Nuke damage", desc: "+15 nuke damage per buy." },
+  { id: "slotAoeRadius", node: "slots.r5.aoe", name: "Splash radius", desc: "+7 slot splash radius per buy." },
+  { id: "slotDotDps", node: "slots.r5.dot", name: "DoT damage", desc: "+1 damage-per-second per buy." },
+  { id: "slotMatchAmp", node: "slots.r5.aoe.match", name: "Match amplifier", desc: "+15% jackpot amplification per buy." },
+  { id: "slotStreakCap", node: "slots.r5.aoe.streak", name: "Streak cap", desc: "+3 max streak stacks per buy." },
+  { id: "slotDotDur", node: "slots.r5.dot.longer", name: "DoT duration", desc: "+1.5s DoT stack duration per buy." },
+  { id: "slotDotStack", node: "slots.r5.dot.stack", name: "Stack damage bonus", desc: "+0.15 bonus dps per active stack, per buy." },
+  { id: "cashKill", node: "slots.r15.cash.kill", name: "Cash kill income", desc: "+1 currency per cash-volley kill, per buy." },
+  // Shared vulnerability (§11): one item, two possible gate nodes, soften is
+  // hardcoded null since it straddles the slots/towers systems; cat pinned to
+  // towers (arbitrary but consistent single home for the shop section).
+  { id: "vulnStack", node: "slots.r15.cash.vuln", orNode: "towers.proj.heavy.vuln", soften: null, cat: "towers", name: "Vulnerability stack", desc: "+0.5% damage taken per vulnerability stack, per buy." },
+  // Towers
+  { id: "towerCrit", node: "towers.proj.crit", name: "Crit chance", desc: "+5% tower crit chance per buy." },
+  { id: "towerCritBounces", node: "towers.proj.crit", name: "Crit ricochet bounces", desc: "+1 ricochet bounce per buy." },
+  { id: "execThreshold", node: "towers.proj.crit.exec", name: "Execute threshold", desc: "+2% HP execute cutoff per buy." },
+  { id: "shareRange", node: "towers.proj.crit.share", name: "Shared range bonus", desc: "+5% bonus range to all towers per buy." },
+  { id: "heavyDmg", node: "towers.proj.heavy", name: "Heavy damage", desc: "+0.5× heavy damage multiplier per buy." },
+  { id: "boulderRate", node: "towers.proj.heavy.boulder", name: "Boulder cooldown", desc: "Launches 1.5s sooner per buy." },
+  { id: "healRate", node: "towers.aoe.heal", name: "Heal rate", desc: "+2 HP/sec healed per buy." },
+  { id: "markMult", node: "towers.aoe.heal.mark", name: "Crit mark multiplier", desc: "+0.5× crit damage on marked enemies per buy." },
+  { id: "troopArmor", node: "towers.aoe.heal.armor", name: "Troop armor", desc: "+5% damage reduction for troops in radius per buy." },
+  // Full share overrides the fraction to 100%, making this item dead weight
+  // once Full share is owned.
+  { id: "chainShare", node: "towers.aoe.chain", name: "Chain share", desc: "+5% shared chain damage per buy.", hideIf: (g) => has(g, "towers.aoe.chain.full") },
+  { id: "chainSlow", node: "towers.aoe.chain.slow", name: "Chain death slow", desc: "+2% slow per stack, per buy." },
+  // Troops
+  { id: "mergePower", node: "troops.bar.merge", name: "Merge power", desc: "+0.1× merge damage multiplier per buy (HP scales along)." },
+  { id: "burstDmg", node: "troops.bar.merge.burst", name: "Merge burst damage", desc: "+4 burst damage per merge tier, per buy." },
+  { id: "sacCur", node: "troops.bar.sac.cur", name: "Blood money", desc: "+1 currency per friendly-killed troop, per buy." },
+  { id: "poolDps", node: "troops.bar.sac.pool", name: "Pool damage", desc: "+3 damage-pool dps per buy." },
+  { id: "stunDur", node: "troops.health.stun", name: "Stun duration", desc: "+0.25s stun duration per buy." },
+  { id: "aggroHp", node: "troops.health.aggro", name: "Aggro HP", desc: "+0.2× aggro HP multiplier per buy." },
+  { id: "fastVuln", node: "troops.fast.vuln", name: "Vulnerable damage", desc: "+5% damage taken while marked, per buy." },
+  { id: "bombDmg", node: "troops.fast.bomb", name: "Bomb damage", desc: "+10 suicide-bomb damage per buy." },
+];
+const softenFor = (node: string) =>
+  node.startsWith("slots") ? "softenSlots" : node.startsWith("towers") ? "softenTower" : "softenTroop";
+const catFor = (node: string): ShopCat =>
+  node.startsWith("slots") ? "slots" : node.startsWith("towers") ? "towers" : "troops";
+for (const d of NODE_ITEMS) {
+  SHOP_ITEMS.push(item(
+    d.id, d.name, d.desc, d.cat ?? catFor(d.node), d.soften !== undefined ? d.soften : softenFor(d.node),
+    (g) => (has(g, d.node) || (d.orNode !== undefined && has(g, d.orNode))) && !(d.hideIf?.(g) ?? false),
+    (g) => { const c = CONFIG.nodeShop[d.id]; const v = c.start + (g.buys[d.id] ?? 0) * c.per;
+             return c.per >= 0 ? v >= c.cap : v <= c.cap; },
+    () => CONFIG.nodeShop[d.id]
+  ));
+}
 
 // --- Timer-window purchases: LEVEL POINTS spent inside the currency menu (§4) ---
 export function timerTierCost(g: Game): number | null {
@@ -244,6 +332,23 @@ export function buyTimerTier(g: Game): boolean {
   if (cost === null || g.points < cost) return false;
   g.points -= cost;
   g.timerTier++;
+  return true;
+}
+
+// --- Auto-spin cadence: LEVEL POINTS, same purchase shape as the timer tier. ---
+export function autoSpinCost(g: Game): number | null {
+  if (g.autoSpinTier >= CONFIG.timer.autoSpinCadences.length) return null;
+  return CONFIG.timer.autoSpinPointCosts[g.autoSpinTier];
+}
+
+export function buyAutoSpinTier(g: Game): boolean {
+  const cost = autoSpinCost(g);
+  if (cost === null || g.points < cost) return false;
+  const wasCounting = g.autoSpinTier > 0;
+  g.points -= cost;
+  g.autoSpinTier++;
+  const cadence = CONFIG.timer.autoSpinCadences[g.autoSpinTier - 1];
+  g.autoSpinCd = wasCounting ? Math.min(g.autoSpinCd, cadence) : cadence;
   return true;
 }
 
@@ -260,7 +365,7 @@ export function currencyCyclePayout(g: Game): number {
 export function towerRangeMult(g: Game): number {
   let m = 1 + (g.buys["towerRange"] ?? 0) * CONFIG.shop.towerRange.per;
   if (g.towers.some((t) => t && t.variant === "towers.proj.crit.share" && has(g, "towers.proj.crit.share")))
-    m *= 1 + CONFIG.towers.shareRangeBonus;
+    m *= 1 + upVal(g, "shareRange");
   return m;
 }
 

@@ -2,7 +2,8 @@
 // demand from the sidebar; pauses the simulation while open (rendering and
 // refreshUI keep running). Radial layout: start node at the center, the three
 // system nodes around it, children fanning outward. All purchase rules stay in
-// upgrades.ts (unlockNode / activateNode / nodeStatus are reused unchanged).
+// upgrades.ts (unlockNode / nodeStatus are reused unchanged). Unlocking a node
+// turns its effect on immediately — there is no separate activation step.
 //
 // Part 2 adds polish: an expand-from-button open animation (stage transform),
 // sprout animations for newly revealed children, edge draw-in, state glows, a
@@ -11,8 +12,7 @@
 import type { Game } from "./types";
 import type { TreeNode } from "./upgrades";
 import {
-  NODES, NODE_MAP, childrenOf, nodeStatus, nodePointCost, nodeCurrencyCost,
-  unlockNode, activateNode,
+  NODES, NODE_MAP, childrenOf, nodeStatus, nodePointCost, unlockNode,
 } from "./upgrades";
 import { fmt } from "./util";
 
@@ -112,10 +112,10 @@ function computePermanent(g: Game): Set<string> {
 
 function statusLine(g: Game, n: TreeNode): { text: string; cls: string } {
   const st = nodeStatus(g, n.id);
-  if (st === "active") return { text: "Active", cls: "st-good" };
-  if (st === "unlocked") return { text: `Activate: ${fmt(nodeCurrencyCost(n))}$`, cls: "st-gold" };
+  if (st === "active") return { text: "Owned", cls: "st-good" };
   if (st === "available") {
     const c = nodePointCost(n);
+    if (c === 0) return { text: "Unlock: free", cls: "st-purple" };
     return { text: `Unlock: ${c} pt${c > 1 ? "s" : ""}`, cls: "st-purple" };
   }
   if (n.parent && !g.unlocked.has(n.parent))
@@ -192,9 +192,7 @@ function refreshCard(g: Game): void {
   const n = NODE_MAP.get(selected)!;
   const st = nodeStatus(g, selected);
   const line = statusLine(g, n);
-  const affordable =
-    st === "available" ? g.points >= nodePointCost(n) :
-    st === "unlocked" ? g.currency >= nodeCurrencyCost(n) : false;
+  const affordable = st === "available" && g.points >= nodePointCost(n);
   const sig = `${selected}|${st}|${affordable}`;
   if (sig === cardSig) return;
   cardSig = sig;
@@ -207,17 +205,13 @@ function refreshCard(g: Game): void {
   body.appendChild(el("div", "st-card-desc", n.desc));
   body.appendChild(el("div", `st-card-status ${line.cls}`, line.text));
   card.appendChild(body);
-  if (st === "available" || st === "unlocked") {
+  if (st === "available") {
     const b = el("button", "st-card-btn", line.text) as HTMLButtonElement;
     b.disabled = !affordable;
     b.onclick = () => {
-      if (st === "available") {
-        // A successful unlock makes the children permanently visible.
-        if (unlockNode(g, n.id) && ghostFor === n.id) ghostFor = null;
-      } else {
-        activateNode(g, n.id);
-      }
-      cardSig = ""; // rebuild next frame (unlock → activate state, etc.)
+      // A successful unlock makes the children permanently visible.
+      if (unlockNode(g, n.id) && ghostFor === n.id) ghostFor = null;
+      cardSig = ""; // rebuild next frame (available → owned)
     };
     card.appendChild(b);
   }
@@ -245,7 +239,7 @@ export function initSkillTree(g: Game): void {
   hdrPoints = el("div", "st-hdr-pts");
   hdrCurrency = el("div", "st-hdr-cur");
   header.append(hdrPoints, hdrCurrency);
-  const hint = el("div", "st-hint", "Level points unlock · currency activates · click a locked node to preview its branch");
+  const hint = el("div", "st-hint", "Level points unlock · currency scales owned upgrades in the shop · click a locked node to preview its branch");
   header.appendChild(hint);
   const resume = el("button", "st-resume", "▶ Resume game") as HTMLButtonElement;
   resume.onclick = () => closeSkillTree(g);
@@ -428,11 +422,10 @@ export function refreshSkillTree(g: Game): void {
     btn.classList.toggle("st-ghost", ghost);
     if (ghost || !visible) {
       setStateClass(btn, null);
-      btn.classList.remove("st-afford", "st-shimmer", "st-selected");
+      btn.classList.remove("st-afford", "st-selected");
     } else {
       setStateClass(btn, `st-${st}`);
       btn.classList.toggle("st-afford", st === "available" && g.points >= nodePointCost(n));
-      btn.classList.toggle("st-shimmer", st === "unlocked" && g.currency >= nodeCurrencyCost(n));
       btn.classList.toggle("st-selected", selected === n.id);
     }
     // 🔒 overlay only for exclusivity-locked siblings (parent unlocked, group taken)
@@ -449,7 +442,7 @@ export function refreshSkillTree(g: Game): void {
 
 /** Set exactly one status class on a node (or none when `state` is null). */
 function setStateClass(btn: HTMLElement, state: string | null): void {
-  for (const s of ["st-active", "st-unlocked", "st-available", "st-locked"]) {
+  for (const s of ["st-active", "st-available", "st-locked"]) {
     btn.classList.toggle(s, s === state);
   }
 }

@@ -3,7 +3,7 @@
 // crit marks, cash-kill income — apply uniformly.
 import { CONFIG } from "./config";
 import type { Enemy, Game, SourceTag } from "./types";
-import { has } from "./upgrades";
+import { has, upVal } from "./upgrades";
 import { chance } from "./util";
 import { spawnSplitChildren } from "./enemies";
 import { tryMerge } from "./troops";
@@ -34,11 +34,11 @@ export function damageEnemy(g: Game, e: Enemy, amount: number, opts: DmgOpts): n
   if (e.effects.includes(shieldFor(opts.source) as any)) dmg *= 1 - CONFIG.enemies.shieldResist;
 
   // Consecutive-shot vulnerability stacks (shared pool, §11)
-  if (e.vulnStacks > 0) dmg *= 1 + Math.min(e.vulnStacks, CONFIG.towers.vulnMaxStacks) * CONFIG.towers.vulnPerStack;
+  if (e.vulnStacks > 0) dmg *= 1 + Math.min(e.vulnStacks, CONFIG.towers.vulnMaxStacks) * upVal(g, "vulnStack");
 
-  // Fast-troop Vulnerable mark: +20% damage taken, 100% crit rate
+  // Fast-troop Vulnerable mark: extra damage taken, 100% crit rate
   const fastMarked = e.fastMarkT > 0;
-  if (fastMarked) dmg *= 1 + CONFIG.troops.fastVulnPct;
+  if (fastMarked) dmg *= 1 + upVal(g, "fastVuln");
 
   // Crits
   const cc = opts.critChance ?? 0;
@@ -46,7 +46,7 @@ export function damageEnemy(g: Game, e: Enemy, amount: number, opts: DmgOpts): n
     const crit = fastMarked ? cc > 0 || opts.source === "troop" : chance(cc);
     if (crit) {
       let mult = opts.critMult ?? 2;
-      if (e.critMarkT > 0) mult *= CONFIG.towers.healMarkCritMult; // healer-tower mark: 3x crit damage
+      if (e.critMarkT > 0) mult *= upVal(g, "markMult"); // healer-tower mark: amplified crit damage
       dmg *= mult;
       g.floats.push({ x: e.x, y: e.y - 12, t: 0.6, text: "crit", color: "#fbbf24" });
     }
@@ -61,7 +61,7 @@ export function damageEnemy(g: Game, e: Enemy, amount: number, opts: DmgOpts): n
     const allowed = !gate || full || !gate.used;
     if (allowed) {
       if (gate) gate.used = true;
-      const frac = full ? CONFIG.towers.chainFullShareFrac : CONFIG.towers.chain.shareFrac;
+      const frac = full ? CONFIG.towers.chainFullShareFrac : upVal(g, "chainShare");
       const group = g.chains.get(e.chainId);
       if (group) {
         for (const otherId of group.members) {
@@ -74,7 +74,7 @@ export function damageEnemy(g: Game, e: Enemy, amount: number, opts: DmgOpts): n
   }
 
   // Execute: kill at low HP
-  if (!e.dead && e.hp > 0 && opts.execute && e.hp <= e.maxHp * CONFIG.towers.executeThreshold) {
+  if (!e.dead && e.hp > 0 && opts.execute && e.hp <= e.maxHp * upVal(g, "execThreshold")) {
     g.floats.push({ x: e.x, y: e.y - 12, t: 0.6, text: "execute", color: "#f87171" });
     e.hp = 0;
   }
@@ -106,8 +106,9 @@ export function killEnemy(g: Game, e: Enemy, opts: KillOpts = {}): void {
 
   // Money-icon kill income
   if (opts.cashVolley && has(g, "slots.r15.cash.kill")) {
-    g.currency += CONFIG.slots.cashKillIncome;
-    g.floats.push({ x: e.x, y: e.y, t: 0.7, text: `+${CONFIG.slots.cashKillIncome}$`, color: "#fbbf24" });
+    const income = upVal(g, "cashKill");
+    g.currency += income;
+    g.floats.push({ x: e.x, y: e.y, t: 0.7, text: `+${income}$`, color: "#fbbf24" });
   }
 
   // Chain-death stacking slow
@@ -132,15 +133,15 @@ export function killEnemy(g: Game, e: Enemy, opts: KillOpts = {}): void {
 
 export function applyDotStack(g: Game, e: Enemy): void {
   if (e.dead) return;
-  const dur = has(g, "slots.r5.dot.longer") ? CONFIG.slots.dotDurLongSec : CONFIG.slots.dotDurSec;
-  e.dots.push({ dps: CONFIG.slots.dotDps, t: dur });
+  const dur = has(g, "slots.r5.dot.longer") ? upVal(g, "slotDotDur") : CONFIG.slots.dotDurSec;
+  e.dots.push({ dps: upVal(g, "slotDotDps"), t: dur });
 }
 
 export function addVulnStack(e: Enemy): void {
   e.vulnStacks = Math.min(e.vulnStacks + 1, CONFIG.towers.vulnMaxStacks);
 }
 
-export function enemySpeed(e: Enemy): number {
-  const slow = Math.min(e.slowStacks * CONFIG.towers.chainSlowPerStack, CONFIG.towers.chainSlowCap);
+export function enemySpeed(g: Game, e: Enemy): number {
+  const slow = Math.min(e.slowStacks * upVal(g, "chainSlow"), CONFIG.towers.chainSlowCap);
   return e.speed * (1 - (e.slowT > 0 ? slow : 0));
 }

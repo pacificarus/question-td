@@ -5,7 +5,7 @@
 import { CONFIG } from "./config";
 import type { Enemy, Game } from "./types";
 import { chance, pick, uid } from "./util";
-import { has, currencyCyclePayout } from "./upgrades";
+import { has, currencyCyclePayout, upVal } from "./upgrades";
 import { newBullet } from "./projectiles";
 import { damageEnemy } from "./combat";
 
@@ -57,6 +57,20 @@ export function queueSpin(g: Game): void {
   g.slots.queue++;
 }
 
+/**
+ * Level-point auto-spin cadence: ticked on every correct answer, independent
+ * of the payout toggle, so it stacks with currency payouts. Deterministic —
+ * no chance involved.
+ */
+export function autoSpinTick(g: Game): void {
+  if (g.autoSpinTier === 0 || !has(g, "slots.base")) return;
+  g.autoSpinCd--;
+  if (g.autoSpinCd > 0) return;
+  queueSpin(g);
+  g.floats.push({ x: 470, y: 60, t: 1.0, text: "auto-spin!", color: "#4da3ff" });
+  g.autoSpinCd = CONFIG.timer.autoSpinCadences[g.autoSpinTier - 1];
+}
+
 function startSpin(g: Game): void {
   const pool = reelPool(g);
   g.slots.spinning = true;
@@ -98,7 +112,7 @@ function resolveSpin(g: Game): void {
     const table = c.jackpotMults;
     const capped = Math.min(match, 5);
     let m = table[capped] ?? table[5] ?? 2;
-    if (has(g, "slots.r5.aoe.match")) m *= c.matchAmpMult; // jackpot synergy amplification
+    if (has(g, "slots.r5.aoe.match")) m *= upVal(g, "slotMatchAmp"); // jackpot synergy amplification
     dmgMult = m;
     if (matchSym === "$" && c.cashJackpotProfitMult) { profitMult = m; dmgMult = 1; }
     g.floats.push({ x: 470, y: 80, t: 1.2, text: `JACKPOT x${match}`, color: "#fbbf24" });
@@ -106,11 +120,11 @@ function resolveSpin(g: Game): void {
 
   // Answer-streak damage booster
   if (has(g, "slots.r5.aoe.streak")) {
-    dmgMult *= 1 + Math.min(g.streak, c.streakCap) * c.streakPerAnswer;
+    dmgMult *= 1 + Math.min(g.streak, upVal(g, "slotStreakCap")) * c.streakPerAnswer;
   }
 
-  const aoe = has(g, "slots.r5.aoe") ? c.aoeRadius : 0;
-  const critChance = has(g, "slots.r15.rico.crit") ? c.critChance : 0;
+  const aoe = has(g, "slots.r5.aoe") ? upVal(g, "slotAoeRadius") : 0;
+  const critChance = has(g, "slots.r15.rico.crit") ? upVal(g, "slotCrit") : 0;
   const cashVolley = symbols.includes("$");
   const dmg = c.projDmg * dmgMult;
 
@@ -138,12 +152,13 @@ function resolveSpin(g: Game): void {
       g.currency += currencyCyclePayout(g) * profitMult; // full currency-cycle payout
       fire(1 + extra, {});
     } else if (sym === "R") {
-      fire(1 + extra, { bounces: c.ricoBounces });
+      fire(1 + extra, { bounces: Math.round(upVal(g, "ricoBounces")) });
     } else if (sym === "S") {
-      fire(1 + extra, { bounces: c.ricoBounces, splitOnHit: true });
+      fire(1 + extra, { bounces: Math.round(upVal(g, "ricoBounces")), splitOnHit: true });
     } else if (sym === "N") {
+      const nukeDmg = upVal(g, "nukeDmg");
       for (const e of [...g.enemies]) {
-        if (!e.dead) damageEnemy(g, e, c.nukeDmg * dmgMult, { source: "slot" });
+        if (!e.dead) damageEnemy(g, e, nukeDmg * dmgMult, { source: "slot" });
       }
       g.floats.push({ x: 470, y: 120, t: 1.0, text: "NUKE", color: "#f87171" });
       fire(1 + extra, {});

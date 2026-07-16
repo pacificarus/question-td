@@ -18,11 +18,9 @@ export const CONFIG = {
     firstDraftSec: 240, // 4:00
     draftIntervalSec: 300, // every 5 min after
     specialsStartSec: 300, // specials trickle in from 5:00
-    // 2 so a fresh level can afford a full system base (system + one branch,
-    // e.g. Troops + Barracks = 1+1). The tree restructure made each system's
-    // base cost an extra point (barracks/tower-type are now their own tier),
-    // so this compensates to keep level-1 access to one usable system.
-    startingPoints: 2, // level points granted at level start
+    // System nodes (depth 0) unlock for free; 1 point buys a depth-1 branch
+    // choice on a fresh level (e.g. Barracks vs Spend-to-spawn).
+    startingPoints: 1, // level points granted at level start
     draftPickTimeoutSec: 20, // auto-pick if the player ignores a draft choice
   },
 
@@ -33,6 +31,8 @@ export const CONFIG = {
     questionMax: 20, // a, b < 21
     currencyPerCycle: 12, // payout of a completed correct cycle on "currency"
     wrongFlashSec: 0.6,
+    autoSpinCadences: [5, 4, 3, 2], // tier 1..4; tier 0 = no auto-spin
+    autoSpinPointCosts: [1, 2, 3, 4], // sequential, like tierPointCosts
   },
 
   base: {
@@ -61,16 +61,53 @@ export const CONFIG = {
     slotReel: { base: 60, growth: 1.9, max: 5 },
     slotRespin: { base: 35, growth: 1.5, per: 0.06, cap: 0.5 },
     troopSpawn2: { base: 30, growth: 1.5, per: 0.08, cap: 0.8 }, // spend-to-spawn
-    troopSpawn5: { base: 40, growth: 1.5, per: 0.05, cap: 0.5 }, // barracks
+    troopSpawn5: { base: 40, growth: 1.5, per: 0.05, cap: 0.5 }, // barracks surge (chance of x5 per building)
+    towerSlot: { base: 15, growth: 1.6 }, // per-slot unlock curve (1..8: 15,24,38,61,98,157,251,402)
+    barracksBuilding: { base: 35, growth: 1.8 }, // buildings 2..maxBuildings
+    barracksCadence: { base: 30, growth: 1.9 }, // -1 answer per buy, floor cadenceMin
   },
 
-  // Currency needed to ACTIVATE an unlocked path node, indexed by node depth
-  // (0 = system unlock, 1..3 = tree choices).
-  activation: {
-    slots: [15, 25, 45, 80],
-    towers: [15, 15, 25, 45], // depth 0..3 (0 = system, 1 = tower type, 2/3 = upgrades)
-    troops: [15, 15, 25, 45], // depth 0..3 (0 = system, 1 = barracks/spend, 2/3 = upgrades)
-  },
+  // Per-node scaling upgrades: unlocked nodes expose these repeatable currency
+  // buys in the shop. `start` = value granted by the node unlock itself; each buy
+  // adds `per`, clamped at `cap` (cap works in per's direction, so per may be
+  // negative for "lower is better" values). Steep growth = high-DPS effect.
+  nodeShop: {
+    ricoBounces: { start: 1, per: 1, cap: 6, base: 40, growth: 2.0 },
+    slotCrit:    { start: 0.10, per: 0.05, cap: 0.40, base: 35, growth: 1.9 },
+    nukeDmg:     { start: 30, per: 15, cap: 999, base: 50, growth: 2.2 },
+    // Slots
+    slotAoeRadius: { start: 24, per: 7, cap: 52, base: 20, growth: 1.5 },
+    slotDotDps:    { start: 2, per: 1, cap: 8, base: 20, growth: 1.6 },
+    slotMatchAmp:  { start: 1.3, per: 0.15, cap: 2.2, base: 30, growth: 1.7 },
+    slotStreakCap: { start: 6, per: 3, cap: 18, base: 25, growth: 1.6 },
+    slotDotDur:    { start: 6, per: 1.5, cap: 12, base: 20, growth: 1.5 },
+    slotDotStack:  { start: 0.3, per: 0.15, cap: 1.2, base: 30, growth: 1.7 },
+    cashKill:      { start: 2, per: 1, cap: 8, base: 25, growth: 1.6 },
+    // Shared vulnerability (§11 shared pool) — no single system prefix, soften
+    // handled as a special case in NODE_ITEMS.
+    vulnStack:     { start: 0.01, per: 0.005, cap: 0.04, base: 35, growth: 1.8 },
+    // Towers
+    towerCrit:        { start: 0.10, per: 0.05, cap: 0.35, base: 35, growth: 1.9 },
+    towerCritBounces: { start: 1, per: 1, cap: 4, base: 40, growth: 2.0 },
+    execThreshold:    { start: 0.06, per: 0.02, cap: 0.16, base: 45, growth: 2.0 },
+    shareRange:       { start: 0.15, per: 0.05, cap: 0.40, base: 25, growth: 1.6 },
+    heavyDmg:         { start: 3.0, per: 0.5, cap: 6.5, base: 30, growth: 1.7 },
+    boulderRate:      { start: 14, per: -1.5, cap: 6, base: 35, growth: 1.8 },
+    healRate:         { start: 6, per: 2, cap: 16, base: 25, growth: 1.6 },
+    markMult:         { start: 2, per: 0.5, cap: 4, base: 30, growth: 1.7 },
+    troopArmor:       { start: 0.25, per: 0.05, cap: 0.50, base: 30, growth: 1.7 },
+    chainShare:       { start: 0.20, per: 0.05, cap: 0.50, base: 30, growth: 1.7 },
+    chainSlow:        { start: 0.05, per: 0.02, cap: 0.15, base: 25, growth: 1.6 },
+    // Troops
+    mergePower: { start: 1.6, per: 0.1, cap: 2.4, base: 30, growth: 1.7 },
+    burstDmg:   { start: 12, per: 4, cap: 32, base: 25, growth: 1.6 },
+    sacCur:     { start: 1, per: 1, cap: 5, base: 20, growth: 1.6 },
+    poolDps:    { start: 6, per: 3, cap: 18, base: 25, growth: 1.6 },
+    stunDur:    { start: 1.0, per: 0.25, cap: 2.5, base: 25, growth: 1.6 },
+    aggroHp:    { start: 1.4, per: 0.2, cap: 2.6, base: 25, growth: 1.6 },
+    fastVuln:   { start: 0.15, per: 0.05, cap: 0.40, base: 25, growth: 1.6 },
+    bombDmg:    { start: 30, per: 10, cap: 70, base: 25, growth: 1.6 },
+  } as Record<string, { start: number; per: number; cap: number; base: number; growth: number }>,
 
   slots: {
     projDmg: 6,
@@ -81,35 +118,26 @@ export const CONFIG = {
     jackpotMults: { 2: 1.6, 3: 2.5, 4: 4, 5: 7 } as Record<number, number>, // default jackpot damage boost by match count
     matchAmpMult: 1.6, // "matching numbers more effective" extra factor
     plusOneDoubleChance: 0.5, // 1-5 branch: chance the +1 projectile upgrade hits twice
-    aoeRadius: 38, // small AoE choice
     streakPerAnswer: 0.05, // streak booster: +5% slot dmg per consecutive correct
-    streakCap: 12, // max stacks
-    dotDps: 3,
-    dotDurSec: 4,
-    dotDurLongSec: 8, // "stacks last longer"
-    dotPerStackBonus: 0.6, // "more damage per stack count": +dps per active stack
+    dotDurSec: 4, // base (short) DoT stack duration
     cashJackpotProfitMult: true, // cash jackpots multiply the currency too
-    cashKillIncome: 3, // money-icon kill income upgrade: currency per kill
-    ricoBounces: 3,
     ricoRange: 95, // small maximum bounce range
     ricoDmgGrowth: 0.3, // +30% damage per successive bounce (global ricochet rule)
     ricoSplitCount: 2, // symbol 14: splits into this many on hit
-    critChance: 0.25,
+    // ricoBounces / crit chance / nuke damage / aoeRadius / dotDps / matchAmpMult /
+    // streakCap / dotDurLongSec / dotPerStackBonus / cashKillIncome now live in
+    // nodeShop (unlock base + currency-scaled buys); critMult stays here.
     critMult: 2.2,
-    nukeDmg: 60, // symbol 15 with nuke node: damage to ALL enemies
     respinDelaySec: 0.4,
   },
 
   towers: {
     proj: { dmg: 9, fireInterval: 0.9, range: 150 },
-    heavy: { dmgMult: 4.5, intervalMult: 2.6 },
-    crit: { chance: 0.2, mult: 2.0, bounces: 3 },
-    executeThreshold: 0.1, // kill enemies at <= 10% HP
-    shareRangeBonus: 0.25, // +25% range to all towers while one share tower is placed
-    vulnPerStack: 0.02, // +2% damage taken per vulnerability stack
-    vulnMaxStacks: 30,
+    heavy: { intervalMult: 2.6 }, // dmgMult now in nodeShop (heavyDmg)
+    crit: { mult: 2.0 }, // chance/bounces now in nodeShop (towerCrit/towerCritBounces)
+    vulnMaxStacks: 30, // vulnPerStack now in nodeShop (vulnStack)
     boulder: {
-      interval: 12, // friendly boulder launch cooldown
+      // interval now in nodeShop (boulderRate)
       size: 45, // starting size (acts as HP in standoffs)
       dmg: 25, // damage dealt to each enemy it rolls through
       speed: 65,
@@ -117,12 +145,11 @@ export const CONFIG = {
       grindRate: 12, // size/HP both boulders lose per second in a standoff
     },
     aoe: { dmg: 4, fireInterval: 1.6, ringRadius: 80, ringVisualSec: 0.35 }, // ring pulse: hits ALL enemies in radius; smaller reach & damage than proj
-    healer: { healPerSec: 9, radius: 115 },
+    healer: { radius: 115 }, // healPerSec now in nodeShop (healRate)
     healMarkDurSec: 3, // troop hits in radius mark enemies
-    healMarkCritMult: 3, // marked enemies take 3x crit damage
-    healArmor: 0.35, // troops in radius take 35% less damage
-    chain: { shareFrac: 0.3, durSec: 6 },
-    chainSlowPerStack: 0.08,
+    // healMarkCritMult / healArmor / chain.shareFrac / chainSlowPerStack now in
+    // nodeShop (markMult / troopArmor / chainShare / chainSlow).
+    chain: { durSec: 6 },
     chainSlowCap: 0.6,
     chainSlowDurSec: 3,
     chainFullShareFrac: 1.0,
@@ -132,17 +159,20 @@ export const CONFIG = {
     basic: { hp: 45, dmg: 7, atkInterval: 0.8, speed: 55, cost: 8 }, // basic spend-to-spawn price
     health: { hp: 170, dmg: 6, atkInterval: 1.0, speed: 45, cost: 15 },
     fast: { hp: 26, dmg: 5, atkInterval: 0.55, speed: 140, cost: 12 },
+    barracks: {
+      cadenceStart: 5, // troops spawn every Nth correct answer
+      cadenceMin: 1,
+      maxBuildings: 4, // total, including the free one from the node unlock
+    },
     meleeRange: 16,
     strikeFirstDelay: 1.0, // melee enemies wait this long before their first hit
-    stunDurSec: 1.3, // health 2a
-    aggroHpMult: 1.6, // health 2b
-    fastVulnPct: 0.2, // fast 2a: +20% damage taken
+    // stunDurSec / aggroHpMult / fastVulnPct / bombDmg / mergeDmgMult / poolDps /
+    // sacCurrency / burstDmgPerTier now in nodeShop (stunDur / aggroHp / fastVuln /
+    // bombDmg / mergePower / poolDps / sacCur / burstDmg). mergeHpMult is derived
+    // from mergePower in makeTroop rather than an independent stat.
     fastMarkDurSec: 4,
-    bombDmg: 45, // fast 2b
     bombRadius: 65,
     mergeRange: 70, // max distance to a same-level merge partner
-    mergeDmgMult: 1.9,
-    mergeHpMult: 1.45,
     wizard: { range: 130, projSpeed: 300, dmgMult: 1.3, hpMult: 0.7 },
     wizardSlowTier: 2, // merge tier granting slow-on-hit
     wizardAoeTier: 3, // merge tier granting AoE shots
@@ -151,10 +181,7 @@ export const CONFIG = {
     wizardSlowDur: 1.5,
     wizardAoeRadius: 40,
     wizardMultiCount: 3,
-    burstDmgPerTier: 18, // merge burst AoE damage scales with merge tier
     burstRadius: 85,
-    sacCurrency: 2, // 2a: currency per friendly-killed troop
-    poolDps: 10, // 2b: damage pools
     poolDurSec: 4,
     poolRadius: 32,
     maxTroops: 60,
@@ -174,7 +201,7 @@ export const CONFIG = {
     lanes: 3, // parallel invisible lanes so enemies can walk side by side
     laneSpacing: 9, // px between adjacent lanes; lane offsets are (lane - (lanes-1)/2) * laneSpacing
     spawnIntervalStart: 2.2,
-    spawnIntervalEnd: 0.5, // ramps linearly across the level
+    spawnIntervalEnd: 0.35, // ramps linearly across the level
     specialChanceStart: 0.15,
     specialChanceEnd: 0.95,
     layerRampPow: 1.6, // higher = effect layering ramps later
@@ -209,7 +236,7 @@ export const CONFIG = {
     width: 940,
     height: 620,
     pathWidth: 30,
-    baseTowerSlots: 4, // slots available with no meta upgrade (of 8 positions)
+    baseTowerSlots: 4, // purchasable slot cap with no meta upgrade (of 8 positions)
   },
 };
 

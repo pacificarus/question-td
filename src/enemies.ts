@@ -7,6 +7,7 @@ import { chance, clamp, lerp, pick, pickN, randInt, uid } from "./util";
 import { posOnLane, PATH_LENGTH } from "./path";
 import { damageEnemy, enemySpeed, killEnemy } from "./combat";
 import { damageTroop } from "./troops";
+import { upVal } from "./upgrades";
 
 export const SPECIAL_POOL: EnemyEffect[] = [
   "shieldSlot", "shieldTroop", "shieldTower",
@@ -124,7 +125,7 @@ export function updateSpawner(g: Game, dt: number): void {
 function nearestTroopInRange(g: Game, e: Enemy, range: number): Troop | null {
   let best: Troop | null = null;
   let bestDist = range;
-  const preferAggro = g.activated.has("troops.health.aggro");
+  const preferAggro = g.unlocked.has("troops.health.aggro");
   for (const t of g.troops) {
     if (t.hp <= 0) continue;
     const dd = Math.abs(t.d - e.d);
@@ -153,7 +154,7 @@ export function updateEnemies(g: Game, dt: number): void {
     if (e.dots.length > 0) {
       let dps = 0;
       for (const s of e.dots) { s.t -= dt; dps += s.dps; }
-      if (g.activated.has("slots.r5.dot.stack")) dps += e.dots.length * CONFIG.slots.dotPerStackBonus * e.dots.length;
+      if (g.unlocked.has("slots.r5.dot.stack")) dps += e.dots.length * upVal(g, "slotDotStack") * e.dots.length;
       e.dots = e.dots.filter((s) => s.t > 0);
       if (dps > 0) damageEnemy(g, e, dps * dt, { source: "slot", fromDot: true });
       if (e.dead) continue;
@@ -183,7 +184,7 @@ export function updateEnemies(g: Game, dt: number): void {
       for (const t of g.troops) {
         if (t.hp > 0 && Math.abs(t.d - e.d) < e.radius + 10) damageTroop(g, t, 9999, "enemy");
       }
-      if (e.d >= baseContact) { e.state = "base"; } else { e.d += enemySpeed(e) * dt; }
+      if (e.d >= baseContact) { e.state = "base"; } else { e.d += enemySpeed(g, e) * dt; }
       if (e.state === "base") g.baseHp -= c.baseDps * (e.effects.includes("highDamage") ? c.highDamage.dmgMult : 1) * dt;
       const pos = posOnLane(e.d, e.lane); e.x = pos.x; e.y = pos.y;
       continue;
@@ -222,12 +223,12 @@ export function updateEnemies(g: Game, dt: number): void {
         }
       } else {
         e.state = "walk";
-        e.d += enemySpeed(e) * dt;
+        e.d += enemySpeed(g, e) * dt;
       }
     } else {
       e.state = "walk";
       e.atkCd = Math.max(e.atkCd, c.atkInterval * 0.4);
-      e.d += enemySpeed(e) * dt;
+      e.d += enemySpeed(g, e) * dt;
     }
 
     const pos = posOnLane(Math.max(0, e.d), e.lane);
