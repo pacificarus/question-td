@@ -46,7 +46,9 @@ input { background: #0f1216; color: var(--text); border: 1px solid var(--border)
 #ring-time { fill: var(--dim); font-size: 20px; }
 #question-area { flex: 1; }
 #question-text { font-size: 26px; font-weight: 600; margin-bottom: 6px; }
-#answer { width: 100%; font-size: 18px; }
+#answer-row { display: flex; gap: 6px; }
+#answer { flex: 1; min-width: 0; font-size: 18px; }
+#answer-submit { font-size: 16px; padding: 6px 14px; border-color: var(--accent); }
 #answer-feedback { font-size: 12px; height: 16px; color: var(--dim); }
 
 #toggle-row, #spawn-row, #menu-buttons { display: flex; gap: 6px; flex-wrap: wrap; }

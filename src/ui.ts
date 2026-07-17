@@ -70,10 +70,10 @@ export function initUI(g: Game): void {
   hudTip.id = "hud-tip";
   document.body.appendChild(hudTip);
 
-  // Answer input
+  // Answer input + Enter button (both submit through the same handler)
   const input = $("answer") as HTMLInputElement;
-  input.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Enter" || g.phase !== "combat" || g.paused) return;
+  const submit = () => {
+    if (g.phase !== "combat" || g.paused) return;
     if (input.value.trim() === "") return;
     const res = submitAnswer(g, input.value);
     const fb = $("answer-feedback");
@@ -81,7 +81,13 @@ export function initUI(g: Game): void {
     else if (res === "wrong") { fb.textContent = "✗ wrong — new question"; fb.style.color = "var(--bad)"; }
     else { fb.textContent = "already answered — wait for the cycle"; fb.style.color = "var(--dim)"; }
     input.value = "";
+    input.focus(); // keep focus on the input after a click so typing continues
+  };
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter") return;
+    submit();
   });
+  ($("answer-submit") as HTMLButtonElement).onclick = submit;
 
   // Payout toggle
   const tog = $("toggle-row");
