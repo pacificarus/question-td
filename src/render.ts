@@ -7,6 +7,8 @@ import { availableSlotCount, slotCap } from "./path";
 import { slotPos, chainHas, towerStats } from "./towers";
 
 const ENEMY_COLORS: [string, string][] = [
+  ["turretForm", "#f59e0b"],
+  ["turret", "#eab308"],
   ["boulder", "#a8a29e"],
   ["tank", "#b45309"],
   ["healer", "#f0abfc"],
@@ -110,7 +112,15 @@ export function render(g: Game, ctx: CanvasRenderingContext2D): void {
   for (const e of g.enemies) {
     if (e.dead) continue;
     ctx.fillStyle = enemyColor(e);
-    ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, 7); ctx.fill();
+    if (e.effects.includes("turretForm")) {
+      // Deployed turret: square body plus a faint shooting-range hint circle.
+      const s = e.radius * 2;
+      ctx.fillRect(e.x - e.radius, e.y - e.radius, s, s);
+      ctx.strokeStyle = "rgba(245,158,11,0.15)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(e.x, e.y, CONFIG.enemies.turret.range, 0, 7); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, 7); ctx.fill();
+    }
     // Shield rings
     let ring = 0;
     const rings: [string, string][] = [["shieldSlot", "#fbbf24"], ["shieldTroop", "#7dd3fc"], ["shieldTower", "#f87171"]];

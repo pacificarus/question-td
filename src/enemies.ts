@@ -11,7 +11,7 @@ import { upVal } from "./upgrades";
 
 export const SPECIAL_POOL: EnemyEffect[] = [
   "shieldSlot", "shieldTroop", "shieldTower",
-  "fast", "split", "tank", "healer", "highDamage", "ranged", "boulder",
+  "fast", "split", "tank", "healer", "highDamage", "ranged", "boulder", "turret",
 ];
 
 export const EFFECT_LABELS: Record<EnemyEffect, string> = {
@@ -25,6 +25,29 @@ export const EFFECT_LABELS: Record<EnemyEffect, string> = {
   highDamage: "High-damage",
   ranged: "Ranged",
   boulder: "Boulder",
+  turret: "Turret (deploys on death)",
+  turretForm: "Deployed turret",
+};
+
+export const EFFECT_ICONS: Record<EnemyEffect, string> = {
+  shieldSlot: "🛡🎰", shieldTroop: "🛡⚔", shieldTower: "🛡🏰",
+  fast: "💨", split: "🧬", tank: "🦏", healer: "💚",
+  highDamage: "💢", ranged: "🏹", boulder: "🪨",
+  turret: "🗼", turretForm: "🗼",
+};
+export const EFFECT_DESCS: Record<EnemyEffect, string> = {
+  shieldSlot: "Takes 65% less damage from slot projectiles.",
+  shieldTroop: "Takes 65% less damage from troops.",
+  shieldTower: "Takes 65% less damage from towers and the base.",
+  fast: "Much faster but frailer; arrives in packs.",
+  split: "Splits into two smaller enemies on death (twice).",
+  tank: "Hugely more HP, slightly slower; towers prioritize it.",
+  healer: "Periodically heals nearby enemies.",
+  highDamage: "Hits troops and the base 2.5× harder.",
+  ranged: "Stops at range and shoots troops (denies strike-first).",
+  boulder: "Rolling mass that crushes troops and enemies alike.",
+  turret: "Deploys into a stationary turret when killed.",
+  turretForm: "Stationary ranged turret; must be destroyed.",
 };
 
 export function levelEnemyHp(level: number): number {
@@ -42,6 +65,9 @@ export function spawnEnemy(g: Game, effects: EnemyEffect[], opts: { d?: number; 
   if (effects.includes("highDamage")) dmg *= c.highDamage.dmgMult;
   if (effects.includes("ranged")) dmg *= c.ranged.dmgMult;
   if (effects.includes("boulder")) { hp *= c.boulder.hpMult; speed = c.speed; radius = c.boulder.radius; }
+  // Deployed turret: stationary (speed 0 → all walk branches advance 0) ranged form.
+  // hp comes from opts.hp at the transform site, so no hp line here.
+  if (effects.includes("turretForm")) { speed = 0; radius = c.radius + c.turret.radiusBonus; dmg *= c.turret.dmgMult; }
   const d = opts.d ?? 0;
   // Boulders span the full path width and stay centered rather than on a lane.
   const lane = effects.includes("boulder") ? Math.floor(c.lanes / 2) : opts.lane ?? randInt(0, c.lanes - 1);
@@ -199,7 +225,9 @@ export function updateEnemies(g: Game, dt: number): void {
     }
 
     // Fighting a blocking troop
-    const isRanged = e.effects.includes("ranged");
+    const isTurretForm = e.effects.includes("turretForm");
+    const isRanged = e.effects.includes("ranged") || isTurretForm;
+    const rangedRange = isTurretForm ? c.turret.range : c.ranged.range;
     let blocker: Troop | null = null;
     if (e.blockedBy !== null) {
       blocker = g.troops.find((t) => t.id === e.blockedBy && t.hp > 0) ?? null;
@@ -207,13 +235,13 @@ export function updateEnemies(g: Game, dt: number): void {
     }
     if (!blocker && isRanged) {
       // Ranged enemies stop and shoot any troop in range (denies strike-first)
-      blocker = nearestTroopInRange(g, e, c.ranged.range);
+      blocker = nearestTroopInRange(g, e, rangedRange);
       if (blocker) e.blockedBy = blocker.id;
     }
 
     if (blocker) {
       const gap = Math.abs(blocker.d - e.d);
-      const stopRange = isRanged ? c.ranged.range : CONFIG.troops.meleeRange;
+      const stopRange = isRanged ? rangedRange : CONFIG.troops.meleeRange;
       if (gap <= stopRange) {
         e.state = "fight";
         e.atkCd -= dt;

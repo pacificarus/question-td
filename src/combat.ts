@@ -5,7 +5,7 @@ import { CONFIG } from "./config";
 import type { Enemy, Game, SourceTag } from "./types";
 import { has, upVal } from "./upgrades";
 import { chance } from "./util";
-import { spawnSplitChildren } from "./enemies";
+import { spawnSplitChildren, spawnEnemy } from "./enemies";
 import { tryMerge } from "./troops";
 
 export interface DmgOpts {
@@ -102,6 +102,14 @@ export function killEnemy(g: Game, e: Enemy, opts: KillOpts = {}): void {
   // Split: spawn children on death (unless suppressed)
   if (e.effects.includes("split") && !opts.crushed && !opts.noSplit && e.splitDepth > 0) {
     spawnSplitChildren(g, e);
+  }
+
+  // Turret: the walker deploys as a stationary ranged form where it died.
+  // Suppressed for crush kills (same rule as split children). The deployed form
+  // gets ONLY turretForm — drafted extras (shields etc.) die with the walker.
+  if (e.effects.includes("turret") && !opts.crushed) {
+    spawnEnemy(g, ["turretForm"], { d: e.d, lane: e.lane, hp: e.maxHp * CONFIG.enemies.turret.formHpMult });
+    g.floats.push({ x: e.x, y: e.y - 10, t: 0.9, text: "deployed!", color: "#f59e0b" });
   }
 
   // Money-icon kill income

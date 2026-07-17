@@ -13,7 +13,8 @@ import { TOWER_SLOTS, availableSlotCount, slotCap } from "./path";
 import { spendSpawn, spendSpawnCost } from "./troops";
 import { META_UPGRADES, metaCost, metaTier, buyMeta } from "./meta";
 import { startLevel, pickDraft } from "./game";
-import { EFFECT_LABELS } from "./enemies";
+import { EFFECT_LABELS, EFFECT_ICONS, EFFECT_DESCS } from "./enemies";
+import type { EnemyEffect } from "./types";
 import { reelPool } from "./slots";
 import { buildPlaytestPanel } from "./playtest";
 import { wipeSave } from "./save";
@@ -26,6 +27,7 @@ let panelDirty = true;
 let panelUpdaters: (() => void)[] = [];
 let overlayPhase = "";
 let hudEls: Record<string, HTMLElement> = {};
+let hudTip: HTMLElement;
 let shopSignature = "";
 // Shop-panel collapsible sections: survives rebuilds (module scope), resets on
 // reload. "points" = the level-point rows (timer window, auto-spin); the rest
@@ -57,12 +59,16 @@ export function initUI(g: Game): void {
     return s;
   };
   mk("level"); mk("time"); mk("currency", "gold"); mk("points", "pts");
-  mk("meta"); mk("kills"); mk("streak"); mk("draftpool");
+  mk("meta"); mk("kills"); mk("streak"); mk("draftpool", "draftpool");
   const bar = el("div", "hpbar");
   const fill = el("div");
   bar.appendChild(fill);
   hudEls["hpfill"] = fill;
   hud.appendChild(bar);
+
+  hudTip = el("div", "hidden");
+  hudTip.id = "hud-tip";
+  document.body.appendChild(hudTip);
 
   // Answer input
   const input = $("answer") as HTMLInputElement;
@@ -119,6 +125,25 @@ export function initUI(g: Game): void {
       $("tower-popup").classList.add("hidden");
     }
   });
+}
+
+function showHudTip(target: HTMLElement, effect: EnemyEffect): void {
+  hudTip.innerHTML = "";
+  hudTip.appendChild(el("div", "hud-tip-name", EFFECT_LABELS[effect]));
+  hudTip.appendChild(el("div", "hud-tip-desc", EFFECT_DESCS[effect]));
+  hudTip.classList.remove("hidden");
+  const r = target.getBoundingClientRect();
+  const tw = hudTip.offsetWidth;
+  const th = hudTip.offsetHeight;
+  let x = Math.max(8, Math.min(window.innerWidth - tw - 8, r.left));
+  let y = r.bottom + 6; // below the chip (HUD sits at the top, so this is the normal case)
+  if (y + th > window.innerHeight - 8) y = r.top - th - 6; // flip above if it would overflow the bottom
+  hudTip.style.left = `${x}px`;
+  hudTip.style.top = `${y}px`;
+}
+
+function hideHudTip(): void {
+  hudTip.classList.add("hidden");
 }
 
 function openTowerPopup(g: Game, slot: number, sx: number, sy: number): void {
@@ -268,9 +293,8 @@ function buildShopPanel(g: Game, root: HTMLElement): void {
       const update = () => {
         const cadences = CONFIG.timer.autoSpinCadences;
         const tier = g.autoSpinTier;
-        d.textContent = tier === 0 ? `off → every ${cadences[0]} answers`
-          : tier < cadences.length ? `every ${cadences[tier - 1]} → every ${cadences[tier]} answers`
-          : `every ${cadences[tier - 1]} answers (max)`;
+        d.textContent = tier < cadences.length - 1 ? `every ${cadences[tier]} → every ${cadences[tier + 1]} answers`
+          : `every ${cadences[tier]} answers (max)`;
         const cost = autoSpinCost(g);
         if (cost === null) { b.textContent = "MAX"; b.disabled = true; }
         else {
@@ -334,12 +358,13 @@ function refreshDraftBanner(g: Game): void {
     banner.dataset.key = key;
     banner.innerHTML = "";
     if (offer.options.length === 1) {
-      banner.appendChild(el("div", "", `Draft ${offer.ordinal}: ${EFFECT_LABELS[offer.options[0]]} incoming!`));
+      const o = offer.options[0];
+      banner.appendChild(el("div", "", `Draft ${offer.ordinal}: ${EFFECT_ICONS[o]} ${EFFECT_LABELS[o]} incoming!`));
     } else {
       banner.appendChild(el("div", "", `Draft ${offer.ordinal}: choose the incoming enemy type`));
       const opts = el("div", "opts");
       for (const o of offer.options) {
-        const b = el("button", "", EFFECT_LABELS[o]) as HTMLButtonElement;
+        const b = el("button", "", `${EFFECT_ICONS[o]} ${EFFECT_LABELS[o]}`) as HTMLButtonElement;
         b.onclick = () => pickDraft(g, o);
         opts.appendChild(b);
       }
@@ -415,9 +440,25 @@ export function refreshUI(g: Game): void {
   hudEls["points"].textContent = `◈ ${g.points} point${g.points === 1 ? "" : "s"}`;
   hudEls["meta"].textContent = `⭐ ${fmt(g.meta.currency)} meta`;
   hudEls["kills"].textContent = `☠ ${g.kills} kills`;
-  hudEls["streak"].textContent = `streak ${g.streak}`;
-  hudEls["draftpool"].textContent = g.draftPool.length > 0 ? `drafted: ${g.draftPool.length}` : "no specials yet";
-  hudEls["draftpool"].title = g.draftPool.map((e) => EFFECT_LABELS[e]).join(", ");
+  const streakBonus = Math.min(g.streak * CONFIG.economy.streakProfitPer, CONFIG.economy.streakProfitCap);
+  hudEls["streak"].textContent = `streak ${g.streak}${streakBonus > 0 ? ` (+${Math.round(streakBonus * 100)}%$)` : ""}`;
+  const draftEl = hudEls["draftpool"];
+  const draftSig = g.draftPool.join(",");
+  if (draftEl.dataset.sig !== draftSig) {
+    draftEl.dataset.sig = draftSig;
+    draftEl.innerHTML = "";
+    if (g.draftPool.length === 0) {
+      draftEl.textContent = "no specials yet";
+    } else {
+      for (const e of g.draftPool) {
+        const chip = el("span", "draft-icon", EFFECT_ICONS[e]);
+        chip.title = EFFECT_LABELS[e];
+        chip.addEventListener("mouseenter", () => showHudTip(chip, e));
+        chip.addEventListener("mouseleave", hideHudTip);
+        draftEl.appendChild(chip);
+      }
+    }
+  }
   (hudEls["hpfill"] as HTMLElement).style.width = `${Math.max(0, (g.baseHp / g.baseMaxHp) * 100)}%`;
   hudEls["hpfill"].parentElement!.title = `Base HP ${Math.ceil(g.baseHp)} / ${g.baseMaxHp}`;
 
@@ -463,7 +504,7 @@ export function refreshUI(g: Game): void {
     }
     const info = sbox.querySelector(".slot-info") as HTMLElement;
     info.textContent = `queued spins: ${g.slots.queue}${g.slots.lastJackpot >= 2 ? ` — jackpot ×${g.slots.lastJackpot}!` : ""}`
-      + (g.autoSpinTier > 0 ? ` · auto-spin in ${g.autoSpinCd}` : "");
+      + ` · auto-spin in ${g.autoSpinCd}`;
   } else {
     sbox.classList.add("hidden");
   }

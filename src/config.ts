@@ -20,7 +20,7 @@ export const CONFIG = {
     specialsStartSec: 300, // specials trickle in from 5:00
     // System nodes (depth 0) unlock for free; 1 point buys a depth-1 branch
     // choice on a fresh level (e.g. Barracks vs Spend-to-spawn).
-    startingPoints: 1, // level points granted at level start
+    pointsPerLevel: 1, // level N starts with N * pointsPerLevel points (drafts still grant more mid-level)
     draftPickTimeoutSec: 20, // auto-pick if the player ignores a draft choice
   },
 
@@ -31,8 +31,8 @@ export const CONFIG = {
     questionMax: 20, // a, b < 21
     currencyPerCycle: 12, // payout of a completed correct cycle on "currency"
     wrongFlashSec: 0.6,
-    autoSpinCadences: [5, 4, 3, 2], // tier 1..4; tier 0 = no auto-spin
-    autoSpinPointCosts: [1, 2, 3, 4], // sequential, like tierPointCosts
+    autoSpinCadences: [5, 4, 3, 2], // tier 0..3; tier 0 = free cadence once slots.base is unlocked, no point spend needed
+    autoSpinPointCosts: [1, 2, 3], // sequential cost to advance from tier N to N+1 (three upgrade steps)
   },
 
   base: {
@@ -46,13 +46,16 @@ export const CONFIG = {
     // §9 implementation note: designer has not pinned down whether Resource
     // generation is a payout multiplier or a passive trickle. Flagged here.
     resourceGenMode: "multiplier" as "multiplier" | "trickle",
-    resourceGenPerBuy: 0.25, // +25% payouts per buy (multiplier mode)
+    resourceGenMultPerBuy: 1.2, // compounding ×1.2 per buy (multiplier mode)
     resourceGenTricklePerBuy: 1.0, // currency/sec per buy (trickle mode)
+    streakProfitPer: 0.03, // +3% currency-cycle payout per consecutive correct answer
+    streakProfitCap: 0.6, // capped at +60%
   },
 
   // In-game currency shop: base cost and geometric growth per purchase.
   shop: {
     resourceGen: { base: 40, growth: 1.55 },
+    answerHaste: { base: 25, growth: 1.5, per: 0.25, capSec: 2.5 }, // capSec caps the total skip — min timer window is 5s, so the skip can never cover more than half of it
     baseHp: { base: 25, growth: 1.3, hpPerBuy: 150 },
     towerRange: { base: 30, growth: 1.45, per: 0.1 },
     towerRate: { base: 30, growth: 1.45, per: 0.1 },
@@ -213,6 +216,12 @@ export const CONFIG = {
     highDamage: { dmgMult: 2.5 },
     ranged: { range: 90, dmgMult: 0.8 },
     boulder: { hpMult: 18, radius: 16 }, // moves at average (base) speed
+    turret: {
+      formHpMult: 2.2, // deployed HP = walker maxHp * this
+      range: 110,      // deployed form's shooting range (walker fights melee)
+      dmgMult: 1.0,    // deployed damage vs troops
+      radiusBonus: 3,  // deployed form renders/hits a bit bigger
+    },
   },
 
   meta: {

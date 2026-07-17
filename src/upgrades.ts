@@ -206,7 +206,13 @@ export const barracksCadence = (g: Game) =>
   Math.max(CONFIG.troops.barracks.cadenceMin, CONFIG.troops.barracks.cadenceStart - (g.buys["barracksCadence"] ?? 0));
 
 export const SHOP_ITEMS: ShopItem[] = [
-  item("resourceGen", "Resource generation", "Increases currency income.", "economy", "softenProfit", always, never, () => CONFIG.shop.resourceGen),
+  item("resourceGen", "Resource generation", "×1.2 currency income per buy (compounding).", "economy", "softenProfit", always, never, () => CONFIG.shop.resourceGen),
+  item(
+    "answerHaste", "Quick payout", "Correct answers skip 0.25s of the timer per buy (payout lands sooner).",
+    "economy", "softenProfit", always,
+    (g) => (g.buys["answerHaste"] ?? 0) * CONFIG.shop.answerHaste.per >= CONFIG.shop.answerHaste.capSec,
+    () => CONFIG.shop.answerHaste
+  ),
   item("baseHp", "Base health", `+HP to the base (also heals).`, "economy", null, always, never, () => CONFIG.shop.baseHp, (g) => {
     g.baseMaxHp += CONFIG.shop.baseHp.hpPerBuy;
     g.baseHp += CONFIG.shop.baseHp.hpPerBuy;
@@ -337,29 +343,30 @@ export function buyTimerTier(g: Game): boolean {
 
 // --- Auto-spin cadence: LEVEL POINTS, same purchase shape as the timer tier. ---
 export function autoSpinCost(g: Game): number | null {
-  if (g.autoSpinTier >= CONFIG.timer.autoSpinCadences.length) return null;
+  if (g.autoSpinTier >= CONFIG.timer.autoSpinCadences.length - 1) return null;
   return CONFIG.timer.autoSpinPointCosts[g.autoSpinTier];
 }
 
 export function buyAutoSpinTier(g: Game): boolean {
   const cost = autoSpinCost(g);
   if (cost === null || g.points < cost) return false;
-  const wasCounting = g.autoSpinTier > 0;
   g.points -= cost;
   g.autoSpinTier++;
-  const cadence = CONFIG.timer.autoSpinCadences[g.autoSpinTier - 1];
-  g.autoSpinCd = wasCounting ? Math.min(g.autoSpinCd, cadence) : cadence;
+  g.autoSpinCd = Math.min(g.autoSpinCd, CONFIG.timer.autoSpinCadences[g.autoSpinTier]);
   return true;
 }
 
 // Helpers for economy math used across systems.
 export function resourceGenMult(g: Game): number {
   if (CONFIG.economy.resourceGenMode !== "multiplier") return 1;
-  return 1 + (g.buys["resourceGen"] ?? 0) * CONFIG.economy.resourceGenPerBuy;
+  return Math.pow(CONFIG.economy.resourceGenMultPerBuy, g.buys["resourceGen"] ?? 0);
 }
 
 export function currencyCyclePayout(g: Game): number {
-  return CONFIG.timer.currencyPerCycle * resourceGenMult(g);
+  // The cash slot symbol pays "a full currency-cycle payout" (§ slots.r15.cash),
+  // so streak amplifies it too — deliberate, consistent, keep it.
+  const streakMult = 1 + Math.min(g.streak * CONFIG.economy.streakProfitPer, CONFIG.economy.streakProfitCap);
+  return CONFIG.timer.currencyPerCycle * resourceGenMult(g) * streakMult;
 }
 
 export function towerRangeMult(g: Game): number {

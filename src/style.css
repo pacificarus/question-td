@@ -30,6 +30,13 @@ input { background: #0f1216; color: var(--text); border: 1px solid var(--border)
 #hud .pts { color: var(--purple); }
 #hud .hpbar { grid-column: 1 / -1; height: 10px; background: #0f1216; border-radius: 5px; overflow: hidden; }
 #hud .hpbar > div { height: 100%; background: var(--good); transition: width 0.2s; }
+#hud .draftpool { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+
+.draft-icon { display: inline-flex; align-items: center; justify-content: center; font-size: 18px; line-height: 1; padding: 2px 3px; border-radius: 5px; background: var(--panel2); border: 1px solid var(--border); cursor: default; }
+
+#hud-tip { position: fixed; max-width: 240px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; z-index: 50; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,0.5); }
+#hud-tip .hud-tip-name { font-weight: 600; margin-bottom: 3px; }
+#hud-tip .hud-tip-desc { color: var(--dim); }
 
 #timer-box { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px; display: flex; gap: 12px; align-items: center; }
 .ring-bg { fill: none; stroke: #0f1216; stroke-width: 8; }

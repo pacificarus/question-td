@@ -33,7 +33,7 @@ export function createGame(): Game {
     timerTier: 0,
     barracksCd: CONFIG.troops.barracks.cadenceStart,
     autoSpinTier: 0,
-    autoSpinCd: 0,
+    autoSpinCd: CONFIG.timer.autoSpinCadences[0],
     slots: { spinning: false, reels: [{ symbol: "?", stopped: true }], spinT: 0, lastSymbols: [], lastJackpot: 0, queue: 0, plusProj: {}, specialReplaced: [] },
     unlocked: new Set(),
     buys: {},
@@ -69,13 +69,13 @@ export function startLevel(g: Game): void {
   g.baseMaxHp = CONFIG.base.hp;
   g.baseFireCd = 0;
   g.currency = 0;
-  g.points = CONFIG.level.startingPoints;
+  g.points = g.level * CONFIG.level.pointsPerLevel;
   g.kills = 0;
   g.streak = 0;
   g.timerTier = 0;
   g.barracksCd = CONFIG.troops.barracks.cadenceStart;
   g.autoSpinTier = 0;
-  g.autoSpinCd = 0;
+  g.autoSpinCd = CONFIG.timer.autoSpinCadences[0];
   g.slots = { spinning: false, reels: [{ symbol: "?", stopped: true }], spinT: 0, lastSymbols: [], lastJackpot: 0, queue: 0, plusProj: {}, specialReplaced: [] };
   g.unlocked = new Set();
   g.buys = {};

@@ -45,6 +45,8 @@ export function submitAnswer(g: Game, text: string): "correct" | "wrong" | "lock
   const val = parseInt(text.trim(), 10);
   if (!Number.isNaN(val) && val === q.a * q.b) {
     q.answered = true;
+    const skip = Math.min((g.buys["answerHaste"] ?? 0) * CONFIG.shop.answerHaste.per, CONFIG.shop.answerHaste.capSec);
+    if (skip > 0) q.elapsed = Math.min(q.window, q.elapsed + skip);
     g.streak++;
     // Cadence counters tick on every correct answer regardless of the payout
     // toggle; wrong answers deliberately don't reset them (only the streak does).

@@ -14,7 +14,9 @@ export type EnemyEffect =
   | "healer"
   | "highDamage"
   | "ranged"
-  | "boulder";
+  | "boulder"
+  | "turret"
+  | "turretForm"; // turretForm is the deployed body, internal only (never drafted/rolled)
 
 export interface Enemy {
   id: number;
@@ -172,7 +174,7 @@ export interface Game {
   question: QuestionState;
   timerTier: number; // 0..4
   barracksCd: number; // correct answers remaining until barracks buildings fire
-  autoSpinTier: number; // 0..4, level-point auto-spin cadence tier
+  autoSpinTier: number; // 0..3, level-point auto-spin cadence tier (tier 0 = free base cadence)
   autoSpinCd: number; // correct answers remaining until the next auto-spin
   slots: SlotState;
   unlocked: Set<string>; // level-point path unlocks (unlock = effect on)

@@ -63,12 +63,12 @@ export function queueSpin(g: Game): void {
  * no chance involved.
  */
 export function autoSpinTick(g: Game): void {
-  if (g.autoSpinTier === 0 || !has(g, "slots.base")) return;
+  if (!has(g, "slots.base")) return;
   g.autoSpinCd--;
   if (g.autoSpinCd > 0) return;
   queueSpin(g);
   g.floats.push({ x: 470, y: 60, t: 1.0, text: "auto-spin!", color: "#4da3ff" });
-  g.autoSpinCd = CONFIG.timer.autoSpinCadences[g.autoSpinTier - 1];
+  g.autoSpinCd = CONFIG.timer.autoSpinCadences[g.autoSpinTier];
 }
 
 function startSpin(g: Game): void {
