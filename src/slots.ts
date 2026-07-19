@@ -23,17 +23,9 @@ export function reelPool(g: Game): string[] {
       if (sym === "14") return "S";
       if (sym === "15" && has(g, "slots.r15.rico.nuke")) return "N";
     }
-    if (g.slots.specialReplaced.includes(sym)) return branchSpecial(g);
     return sym;
   });
   return pool;
-}
-
-function branchSpecial(g: Game): string {
-  if (has(g, "slots.r5.dot")) return "D";
-  if (has(g, "slots.r15.cash")) return "$";
-  if (has(g, "slots.r15.rico")) return "R";
-  return "W";
 }
 
 /** Shop: +1 projectile to a random number (1–5 pool: chance it counts twice). */
@@ -44,13 +36,6 @@ export function addPlusProj(g: Game): void {
   if (!sym) return;
   const bonus = has(g, "slots.r5") && chance(CONFIG.slots.plusOneDoubleChance) ? 2 : 1;
   g.slots.plusProj[sym] = (g.slots.plusProj[sym] ?? 0) + bonus;
-}
-
-/** Shop: a special symbol replaces a random number. */
-export function addSpecialSymbol(g: Game): void {
-  const numbers = reelPool(g).filter((s) => /^\d+$/.test(s) && !g.slots.specialReplaced.includes(s));
-  if (numbers.length === 0) return;
-  g.slots.specialReplaced.push(pick(numbers));
 }
 
 export function queueSpin(g: Game): void {
@@ -97,6 +82,7 @@ function resolveSpin(g: Game): void {
 
   // Jackpot: any >=2 reels with the same symbol; wilds join the best group.
   const counts: Record<string, number> = {};
+  // Wilds are currently unreachable (Special symbol removed); kept for future symbols.
   let wilds = 0;
   for (const s of symbols) s === "W" ? wilds++ : (counts[s] = (counts[s] ?? 0) + 1);
   let matchSym = "";

@@ -41,7 +41,9 @@ export function towerStats(g: Game, t: TowerInstance): { dmg: number; interval: 
     let dmg = c.dmg * metaDmg;
     let interval = c.fireInterval;
     if (chainHas(t, "heavy")) { dmg *= upVal(g, "heavyDmg"); interval *= CONFIG.towers.heavy.intervalMult; }
-    return { dmg, interval: interval / towerRateMult(g), range: c.range * towerRangeMult(g) };
+    let range = c.range * towerRangeMult(g);
+    if (chainHas(t, "share")) range *= 1 + upVal(g, "shareRange");
+    return { dmg, interval: interval / towerRateMult(g), range };
   }
   const c = CONFIG.towers.aoe;
   return { dmg: c.dmg * metaDmg, interval: c.fireInterval / towerRateMult(g), range: c.ringRadius * towerRangeMult(g) };
@@ -77,12 +79,30 @@ function pickTarget(g: Game, x: number, y: number, range: number): Enemy | null 
   return best;
 }
 
+/** Share network: best target inside ANY other Share tower's own circle. */
+function pickShareTarget(g: Game, self: TowerInstance): Enemy | null {
+  let best: Enemy | null = null;
+  let bestScore = -Infinity;
+  for (const o of g.towers) {
+    if (!o || o === self || o.type !== "proj" || !chainHas(o, "share")) continue;
+    const p = slotPos(o.slot);
+    const r = towerStats(g, o).range;
+    const cand = pickTarget(g, p.x, p.y, r);
+    if (cand) {
+      const score = (cand.effects.includes("tank") ? 1e6 : 0) + cand.d;
+      if (score > bestScore) { bestScore = score; best = cand; }
+    }
+  }
+  return best;
+}
+
 function fireTower(g: Game, t: TowerInstance): void {
   const p = slotPos(t.slot);
   const stats = towerStats(g, t);
 
   if (t.type === "proj") {
-    const target = pickTarget(g, p.x, p.y, stats.range);
+    let target = pickTarget(g, p.x, p.y, stats.range);
+    if (!target && chainHas(t, "share")) target = pickShareTarget(g, t);
     if (!target) return;
     t.fireCd = stats.interval;
     const crit = chainHas(t, "crit");

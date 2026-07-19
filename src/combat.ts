@@ -3,7 +3,7 @@
 // crit marks, cash-kill income — apply uniformly.
 import { CONFIG } from "./config";
 import type { Enemy, Game, SourceTag } from "./types";
-import { has, upVal } from "./upgrades";
+import { has, upVal, incomeMult } from "./upgrades";
 import { chance } from "./util";
 import { spawnSplitChildren, spawnEnemy } from "./enemies";
 import { tryMerge } from "./troops";
@@ -114,7 +114,7 @@ export function killEnemy(g: Game, e: Enemy, opts: KillOpts = {}): void {
 
   // Money-icon kill income
   if (opts.cashVolley && has(g, "slots.r15.cash.kill")) {
-    const income = upVal(g, "cashKill");
+    const income = Math.round(upVal(g, "cashKill") * incomeMult(g));
     g.currency += income;
     g.floats.push({ x: e.x, y: e.y, t: 0.7, text: `+${income}$`, color: "#fbbf24" });
   }

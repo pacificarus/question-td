@@ -11,6 +11,7 @@ export interface MetaUpgradeDef {
 }
 
 export const META_UPGRADES: MetaUpgradeDef[] = [
+  { id: "metaProfit", name: "Profit multiplier", desc: "×1.2 ALL currency income per tier (compounding). Funds deep runs." },
   { id: "towerDmg", name: "Tower damage", desc: "+10% universal tower damage per tier." },
   { id: "troopDmg", name: "Troop damage", desc: "+10% universal troop damage per tier." },
   { id: "softenTower", name: "Cheaper tower upgrades", desc: "Softens the in-game tower upgrade cost curve." },

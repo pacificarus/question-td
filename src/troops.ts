@@ -6,7 +6,7 @@ import type { Enemy, Game, Troop, TroopKind } from "./types";
 import { chance, uid } from "./util";
 import { posOnLane, PATH_LENGTH, BASE_POS } from "./path";
 import { damageEnemy, killEnemy } from "./combat";
-import { has, upVal, barracksCount, barracksCadence } from "./upgrades";
+import { has, upVal, barracksCount, barracksCadence, incomeMult } from "./upgrades";
 import { healerAurasAt } from "./towers";
 import { newBullet } from "./projectiles";
 
@@ -118,7 +118,7 @@ export function onTroopDeath(g: Game, t: Troop, source: "enemy" | "friendly"): v
 export function onFriendlyKillBenefits(g: Game, t: Troop): void {
   if (!has(g, "troops.bar.sac")) return;
   if (has(g, "troops.bar.sac.cur")) {
-    const amt = upVal(g, "sacCur");
+    const amt = Math.round(upVal(g, "sacCur") * incomeMult(g));
     g.currency += amt;
     g.floats.push({ x: t.x, y: t.y, t: 0.7, text: `+${amt}$`, color: "#fbbf24" });
   }

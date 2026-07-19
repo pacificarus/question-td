@@ -77,8 +77,8 @@ export function initUI(g: Game): void {
     if (input.value.trim() === "") return;
     const res = submitAnswer(g, input.value);
     const fb = $("answer-feedback");
-    if (res === "correct") { fb.textContent = "✓ correct — payout when the ring completes"; fb.style.color = "var(--good)"; }
-    else if (res === "wrong") { fb.textContent = "✗ wrong — new question"; fb.style.color = "var(--bad)"; }
+    if (res === "correct") { fb.textContent = CONFIG.timer.timerEnabled ? "✓ correct — payout when the ring completes" : "✓ correct — paid out"; fb.style.color = "var(--good)"; }
+    else if (res === "wrong") { fb.textContent = `✗ wrong — ${g.question.reveal}`; fb.style.color = "var(--bad)"; }
     else { fb.textContent = "already answered — wait for the cycle"; fb.style.color = "var(--dim)"; }
     input.value = "";
     input.focus(); // keep focus on the input after a click so typing continues
@@ -250,8 +250,10 @@ function buildShopPanel(g: Game, root: HTMLElement): void {
   const showAutoSpin = has(g, "slots.base");
   buildCatHeader(root, "points", "Level points", () => {
     let n = 0;
-    const tc = timerTierCost(g);
-    if (tc !== null && g.points >= tc) n++;
+    if (CONFIG.timer.timerEnabled) {
+      const tc = timerTierCost(g);
+      if (tc !== null && g.points >= tc) n++;
+    }
     if (showAutoSpin) {
       const ac = autoSpinCost(g);
       if (ac !== null && g.points >= ac) n++;
@@ -259,8 +261,9 @@ function buildShopPanel(g: Game, root: HTMLElement): void {
     return n;
   });
   if (openCats.has("points")) {
-    // Timer-window purchases: the one LEVEL POINT purchase inside this menu (§4)
-    {
+    // Timer-window purchases: the one LEVEL POINT purchase inside this menu (§4).
+    // Meaningless in untimed mode — there's no window to shorten.
+    if (CONFIG.timer.timerEnabled) {
       const row = el("div", "shop-row");
       const left = el("div");
       left.appendChild(el("div", "", "Shorter question timer"));
@@ -327,7 +330,8 @@ function buildShopPanel(g: Game, root: HTMLElement): void {
 }
 
 function shopSig(g: Game): string {
-  return SHOP_ITEMS.map((it) => (it.visible(g) ? "1" : "0")).join("") + (has(g, "slots.base") ? "1" : "0");
+  return SHOP_ITEMS.map((it) => (it.visible(g) ? "1" : "0")).join("") + (has(g, "slots.base") ? "1" : "0")
+    + (CONFIG.timer.timerEnabled ? "1" : "0");
 }
 
 // ---------------------------------------------------------------------------
@@ -476,10 +480,10 @@ export function refreshUI(g: Game): void {
   // Ring
   const q = g.question;
   const ring = $("ring-fg");
-  const frac = Math.min(1, q.elapsed / q.window);
+  const frac = CONFIG.timer.timerEnabled ? Math.min(1, q.elapsed / q.window) : 0;
   ring.setAttribute("stroke-dashoffset", `${RING_C * (1 - frac)}`);
   ring.setAttribute("class", `ring-fg${q.answered ? " correct" : q.wrongFlash > 0 ? " wrong" : ""}`);
-  $("ring-time").textContent = `${Math.ceil(q.window - q.elapsed)}`;
+  $("ring-time").textContent = CONFIG.timer.timerEnabled ? `${Math.ceil(q.window - q.elapsed)}` : "∞";
   $("question-text").textContent = g.phase === "combat" ? `${q.a} × ${q.b} = ?` : "—";
 
   // Slot box

@@ -2,7 +2,7 @@
 // Every node must be UNLOCKED with level points, then ACTIVATED with currency.
 import { CONFIG } from "./config";
 import type { Game } from "./types";
-import { addPlusProj, addSpecialSymbol } from "./slots";
+import { addPlusProj } from "./slots";
 import { slotCap } from "./path";
 
 export type SystemId = "slots" | "towers" | "troops";
@@ -54,7 +54,7 @@ export const NODES: TreeNode[] = [
   N("towers.proj", "towers", 1, "towers.base", null, "🏹", "Projectile tower", "Single-target tower. Placeable once unlocked."),
   N("towers.proj.crit", "towers", 2, "towers.proj", null, "🎯", "Projectile: Crit", "Chance to crit; projectiles can ricochet; chance and bounces scale in the shop."),
   N("towers.proj.crit.exec", "towers", 3, "towers.proj.crit", null, "🗡️", "Execute", "Instantly kill enemies at low HP (threshold upgradable)."),
-  N("towers.proj.crit.share", "towers", 3, "towers.proj.crit", null, "📡", "Share range", "All towers gain bonus range while this tower is placed."),
+  N("towers.proj.crit.share", "towers", 3, "towers.proj.crit", null, "📡", "Share range", "Share towers can attack enemies inside any other Share tower's range."),
   N("towers.proj.heavy", "towers", 2, "towers.proj", null, "🔨", "Projectile: Heavy", "Huge single-target damage, low fire rate."),
   N("towers.proj.heavy.boulder", "towers", 3, "towers.proj.heavy", null, "🪨", "Friendly boulder", "Periodically rolls a piercing boulder up the path. Grinds against enemy boulders. Crushes your troops."),
   N("towers.proj.heavy.vuln", "towers", 3, "towers.proj.heavy", null, "💉", "Shot vulnerability", "Hits add stacks increasing damage taken (pool shared with the slot version)."),
@@ -155,15 +155,23 @@ export interface ShopItem {
   buy: (g: Game) => void;
 }
 
-function curveCost(g: Game, id: string, base: number, growth: number, soften: string | null): number {
+// Two-phase "knee" curve: buys 0..knee grow by `growth` (cheap — priced at the
+// DPS they add), buys past the knee grow by `growth2` (deliberately beyond
+// in-run income; the metaProfit meta tiers are the intended answer). Soften
+// metas flatten BOTH phases, each clamped at minCostGrowth.
+interface CostCurve { base: number; growth: number; knee?: number; growth2?: number }
+function curveCost(g: Game, id: string, cfg: CostCurve, soften: string | null): number {
   const count = g.buys[id] ?? 0;
-  let gr = growth;
+  const knee = cfg.knee ?? Infinity;
+  let gr = cfg.growth;
+  let gr2 = cfg.growth2 ?? cfg.growth;
   if (soften) {
     const tier = g.meta.tiers[soften] ?? 0;
     const per = (CONFIG.meta.upgrades as any)[soften]?.per ?? 0;
-    gr = Math.max(CONFIG.meta.minCostGrowth, growth - tier * per);
+    gr = Math.max(CONFIG.meta.minCostGrowth, gr - tier * per);
+    gr2 = Math.max(CONFIG.meta.minCostGrowth, gr2 - tier * per);
   }
-  return Math.round(base * Math.pow(gr, count));
+  return Math.round(cfg.base * Math.pow(gr, Math.min(count, knee)) * Math.pow(gr2, Math.max(0, count - knee)));
 }
 
 const item = (
@@ -174,7 +182,7 @@ const item = (
   soften: string | null,
   visible: (g: Game) => boolean,
   maxed: (g: Game) => boolean,
-  cfg: () => { base: number; growth: number },
+  cfg: () => CostCurve,
   effect?: (g: Game) => void
 ): ShopItem => ({
   id,
@@ -184,7 +192,7 @@ const item = (
   soften,
   visible,
   maxed,
-  cost: (g) => curveCost(g, id, cfg().base, cfg().growth, soften),
+  cost: (g) => curveCost(g, id, cfg(), soften),
   buy: (g) => {
     g.buys[id] = (g.buys[id] ?? 0) + 1;
     effect?.(g);
@@ -209,9 +217,13 @@ export const SHOP_ITEMS: ShopItem[] = [
   item("resourceGen", "Resource generation", "×1.2 currency income per buy (compounding).", "economy", "softenProfit", always, never, () => CONFIG.shop.resourceGen),
   item(
     "answerHaste", "Quick payout", "Correct answers skip 0.25s of the timer per buy (payout lands sooner).",
-    "economy", "softenProfit", always,
+    "economy", "softenProfit", () => CONFIG.timer.timerEnabled,
     (g) => (g.buys["answerHaste"] ?? 0) * CONFIG.shop.answerHaste.per >= CONFIG.shop.answerHaste.capSec,
     () => CONFIG.shop.answerHaste
+  ),
+  item(
+    "fastBonus", "Quick thinker", "Answering faster pays more — up to +10% per buy at an instant answer.",
+    "economy", "softenProfit", always, never, () => CONFIG.shop.fastBonus
   ),
   item("baseHp", "Base health", `+HP to the base (also heals).`, "economy", null, always, never, () => CONFIG.shop.baseHp, (g) => {
     g.baseMaxHp += CONFIG.shop.baseHp.hpPerBuy;
@@ -226,7 +238,6 @@ export const SHOP_ITEMS: ShopItem[] = [
     () => CONFIG.shop.towerSlot
   ),
   item("slotProj", "+1 projectile", "A random number symbol fires +1 projectile (1–5 pool: chance to hit twice).", "slots", "softenSlots", slotsOn, never, () => CONFIG.shop.slotProj, (g) => addPlusProj(g)),
-  item("slotSpecial", "Special symbol", "A special symbol replaces a random number.", "slots", "softenSlots", slotsOn, never, () => CONFIG.shop.slotSpecial, (g) => addSpecialSymbol(g)),
   item(
     "slotReel", "More reels", "Adds a reel (max 5).", "slots", "softenSlots", slotsOn,
     (g) => g.slots.reels.length >= CONFIG.shop.slotReel.max,
@@ -293,7 +304,7 @@ const NODE_ITEMS: NodeItemDef[] = [
   { id: "towerCrit", node: "towers.proj.crit", name: "Crit chance", desc: "+5% tower crit chance per buy." },
   { id: "towerCritBounces", node: "towers.proj.crit", name: "Crit ricochet bounces", desc: "+1 ricochet bounce per buy." },
   { id: "execThreshold", node: "towers.proj.crit.exec", name: "Execute threshold", desc: "+2% HP execute cutoff per buy." },
-  { id: "shareRange", node: "towers.proj.crit.share", name: "Shared range bonus", desc: "+5% bonus range to all towers per buy." },
+  { id: "shareRange", node: "towers.proj.crit.share", name: "Shared range bonus", desc: "+5% range for Share towers per buy." },
   { id: "heavyDmg", node: "towers.proj.heavy", name: "Heavy damage", desc: "+0.5× heavy damage multiplier per buy." },
   { id: "boulderRate", node: "towers.proj.heavy.boulder", name: "Boulder cooldown", desc: "Launches 1.5s sooner per buy." },
   { id: "healRate", node: "towers.aoe.heal", name: "Heal rate", desc: "+2 HP/sec healed per buy." },
@@ -362,18 +373,20 @@ export function resourceGenMult(g: Game): number {
   return Math.pow(CONFIG.economy.resourceGenMultPerBuy, g.buys["resourceGen"] ?? 0);
 }
 
+/** Meta profit tiers compound over every currency income source. */
+export function incomeMult(g: Game): number {
+  return Math.pow(1 + CONFIG.meta.upgrades.metaProfit.per, g.meta.tiers["metaProfit"] ?? 0);
+}
+
 export function currencyCyclePayout(g: Game): number {
   // The cash slot symbol pays "a full currency-cycle payout" (§ slots.r15.cash),
   // so streak amplifies it too — deliberate, consistent, keep it.
   const streakMult = 1 + Math.min(g.streak * CONFIG.economy.streakProfitPer, CONFIG.economy.streakProfitCap);
-  return CONFIG.timer.currencyPerCycle * resourceGenMult(g) * streakMult;
+  return CONFIG.timer.currencyPerCycle * resourceGenMult(g) * streakMult * incomeMult(g);
 }
 
 export function towerRangeMult(g: Game): number {
-  let m = 1 + (g.buys["towerRange"] ?? 0) * CONFIG.shop.towerRange.per;
-  if (g.towers.some((t) => t && t.variant === "towers.proj.crit.share" && has(g, "towers.proj.crit.share")))
-    m *= 1 + upVal(g, "shareRange");
-  return m;
+  return 1 + (g.buys["towerRange"] ?? 0) * CONFIG.shop.towerRange.per;
 }
 
 export function towerRateMult(g: Game): number {

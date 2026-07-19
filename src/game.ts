@@ -29,12 +29,12 @@ export function createGame(): Game {
     kills: 0,
     toggle: "currency",
     streak: 0,
-    question: { a: 2, b: 2, elapsed: 0, window: 10, answered: false, wrongFlash: 0 },
+    question: { a: 2, b: 2, elapsed: 0, window: 10, answered: false, wrongFlash: 0, reveal: "", speedFrac: 0 },
     timerTier: 0,
     barracksCd: CONFIG.troops.barracks.cadenceStart,
     autoSpinTier: 0,
     autoSpinCd: CONFIG.timer.autoSpinCadences[0],
-    slots: { spinning: false, reels: [{ symbol: "?", stopped: true }], spinT: 0, lastSymbols: [], lastJackpot: 0, queue: 0, plusProj: {}, specialReplaced: [] },
+    slots: { spinning: false, reels: [{ symbol: "?", stopped: true }], spinT: 0, lastSymbols: [], lastJackpot: 0, queue: 0, plusProj: {} },
     unlocked: new Set(),
     buys: {},
     draftPool: [],
@@ -76,7 +76,7 @@ export function startLevel(g: Game): void {
   g.barracksCd = CONFIG.troops.barracks.cadenceStart;
   g.autoSpinTier = 0;
   g.autoSpinCd = CONFIG.timer.autoSpinCadences[0];
-  g.slots = { spinning: false, reels: [{ symbol: "?", stopped: true }], spinT: 0, lastSymbols: [], lastJackpot: 0, queue: 0, plusProj: {}, specialReplaced: [] };
+  g.slots = { spinning: false, reels: [{ symbol: "?", stopped: true }], spinT: 0, lastSymbols: [], lastJackpot: 0, queue: 0, plusProj: {} };
   g.unlocked = new Set();
   g.buys = {};
   g.draftPool = [];
@@ -162,14 +162,19 @@ export function updateGame(g: Game, dt: number): void {
   updateTowers(g, dt);
   updateProjectiles(g, dt);
 
-  // Resource generation as a passive trickle (config-flagged alternative, §9)
+  // Passive income: a flat floor for players who can't answer fast enough,
+  // plus the resource-gen trickle (config-flagged alternative, §9). The floor
+  // is deliberately NOT scaled by resource generation, streaks, or meta
+  // profit multipliers — it's a floor, not a scaling path.
+  let perSec = CONFIG.economy.baseIncomePerSec;
   if (CONFIG.economy.resourceGenMode === "trickle") {
-    g.trickleAcc += (g.buys["resourceGen"] ?? 0) * CONFIG.economy.resourceGenTricklePerBuy * dt;
-    if (g.trickleAcc >= 1) {
-      const whole = Math.floor(g.trickleAcc);
-      g.currency += whole;
-      g.trickleAcc -= whole;
-    }
+    perSec += (g.buys["resourceGen"] ?? 0) * CONFIG.economy.resourceGenTricklePerBuy;
+  }
+  g.trickleAcc += perSec * dt;
+  if (g.trickleAcc >= 1) {
+    const whole = Math.floor(g.trickleAcc);
+    g.currency += whole;
+    g.trickleAcc -= whole;
   }
 
   // Cleanup

@@ -18,6 +18,7 @@ export function installDebugHooks(g: Game): void {
       kills: g.kills,
       streak: g.streak,
       toggle: g.toggle,
+      question: { ...g.question },
       timerTier: g.timerTier,
       barracksCd: g.barracksCd,
       autoSpinTier: g.autoSpinTier,

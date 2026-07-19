@@ -25,6 +25,7 @@ export const CONFIG = {
   },
 
   timer: {
+    timerEnabled: true, // playtest toggle — false = untimed questions, instant payout on correct, timer upgrades hidden
     windowTiers: [10, 9, 8, 7, 5], // seconds per cycle, tier 0..4
     tierPointCosts: [1, 2, 3, 4], // level points for tier 1..4 (sequential)
     questionMin: 2,
@@ -48,6 +49,7 @@ export const CONFIG = {
     resourceGenMode: "multiplier" as "multiplier" | "trickle",
     resourceGenMultPerBuy: 1.2, // compounding ×1.2 per buy (multiplier mode)
     resourceGenTricklePerBuy: 1.0, // currency/sec per buy (trickle mode)
+    baseIncomePerSec: 0.5, // flat passive income floor, always on (~30$/min)
     streakProfitPer: 0.03, // +3% currency-cycle payout per consecutive correct answer
     streakProfitCap: 0.6, // capped at +60%
   },
@@ -56,13 +58,13 @@ export const CONFIG = {
   shop: {
     resourceGen: { base: 40, growth: 1.55 },
     answerHaste: { base: 25, growth: 1.5, per: 0.25, capSec: 2.5 }, // capSec caps the total skip — min timer window is 5s, so the skip can never cover more than half of it
+    fastBonus: { base: 30, growth: 1.5, per: 0.10, refSec: 5 }, // +per×buys payout at an instant answer, linearly less until ref time; ref = current window when the timer is on, refSec when off
     baseHp: { base: 25, growth: 1.3, hpPerBuy: 150 },
     towerRange: { base: 30, growth: 1.45, per: 0.1 },
     towerRate: { base: 30, growth: 1.45, per: 0.1 },
-    slotProj: { base: 25, growth: 1.4 }, // +1 projectile to a random number (cheaper)
-    slotSpecial: { base: 50, growth: 1.55 }, // special symbol replaces a random number
+    slotProj: { base: 8, growth: 1.12, knee: 8, growth2: 1.65 }, // +1 projectile to a random number — stays cheap for ~8 buys, then ramps
     slotReel: { base: 60, growth: 1.9, max: 5 },
-    slotRespin: { base: 35, growth: 1.5, per: 0.06, cap: 0.5 },
+    slotRespin: { base: 20, growth: 1.25, knee: 5, growth2: 1.7, per: 0.06, cap: 0.5 },
     troopSpawn2: { base: 30, growth: 1.5, per: 0.08, cap: 0.8 }, // spend-to-spawn
     troopSpawn5: { base: 40, growth: 1.5, per: 0.05, cap: 0.5 }, // barracks surge (chance of x5 per building)
     towerSlot: { base: 15, growth: 1.6 }, // per-slot unlock curve (1..8: 15,24,38,61,98,157,251,402)
@@ -74,17 +76,20 @@ export const CONFIG = {
   // buys in the shop. `start` = value granted by the node unlock itself; each buy
   // adds `per`, clamped at `cap` (cap works in per's direction, so per may be
   // negative for "lower is better" values). Steep growth = high-DPS effect.
+  // Optional `knee`/`growth2`: two-phase cost curve — buys 0..knee grow by
+  // `growth` (cheap, priced at the DPS they add), buys past the knee grow by
+  // `growth2` (deliberately beyond in-run income; meta profit tiers fund them).
   nodeShop: {
     ricoBounces: { start: 1, per: 1, cap: 6, base: 40, growth: 2.0 },
     slotCrit:    { start: 0.10, per: 0.05, cap: 0.40, base: 35, growth: 1.9 },
     nukeDmg:     { start: 30, per: 15, cap: 999, base: 50, growth: 2.2 },
     // Slots
-    slotAoeRadius: { start: 24, per: 7, cap: 52, base: 20, growth: 1.5 },
-    slotDotDps:    { start: 2, per: 1, cap: 8, base: 20, growth: 1.6 },
-    slotMatchAmp:  { start: 1.3, per: 0.15, cap: 2.2, base: 30, growth: 1.7 },
+    slotAoeRadius: { start: 24, per: 7, cap: 64, base: 10, growth: 1.2, knee: 5, growth2: 1.7 },
+    slotDotDps:    { start: 2, per: 2, cap: 16, base: 10, growth: 1.2, knee: 6, growth2: 1.8 },
+    slotMatchAmp:  { start: 1.3, per: 0.2, cap: 2.6, base: 15, growth: 1.25, knee: 5, growth2: 1.8 },
     slotStreakCap: { start: 6, per: 3, cap: 18, base: 25, growth: 1.6 },
-    slotDotDur:    { start: 6, per: 1.5, cap: 12, base: 20, growth: 1.5 },
-    slotDotStack:  { start: 0.3, per: 0.15, cap: 1.2, base: 30, growth: 1.7 },
+    slotDotDur:    { start: 6, per: 1.5, cap: 16, base: 10, growth: 1.2, knee: 5, growth2: 1.7 },
+    slotDotStack:  { start: 0.3, per: 0.3, cap: 2.4, base: 15, growth: 1.25, knee: 5, growth2: 1.8 },
     cashKill:      { start: 2, per: 1, cap: 8, base: 25, growth: 1.6 },
     // Shared vulnerability (§11 shared pool) — no single system prefix, soften
     // handled as a special case in NODE_ITEMS.
@@ -96,21 +101,21 @@ export const CONFIG = {
     shareRange:       { start: 0.15, per: 0.05, cap: 0.40, base: 25, growth: 1.6 },
     heavyDmg:         { start: 3.0, per: 0.5, cap: 6.5, base: 30, growth: 1.7 },
     boulderRate:      { start: 14, per: -1.5, cap: 6, base: 35, growth: 1.8 },
-    healRate:         { start: 6, per: 2, cap: 16, base: 25, growth: 1.6 },
-    markMult:         { start: 2, per: 0.5, cap: 4, base: 30, growth: 1.7 },
-    troopArmor:       { start: 0.25, per: 0.05, cap: 0.50, base: 30, growth: 1.7 },
-    chainShare:       { start: 0.20, per: 0.05, cap: 0.50, base: 30, growth: 1.7 },
-    chainSlow:        { start: 0.05, per: 0.02, cap: 0.15, base: 25, growth: 1.6 },
+    healRate:         { start: 6, per: 3, cap: 24, base: 12, growth: 1.2, knee: 5, growth2: 1.7 },
+    markMult:         { start: 2, per: 0.5, cap: 6, base: 15, growth: 1.25, knee: 4, growth2: 1.8 },
+    troopArmor:       { start: 0.25, per: 0.05, cap: 0.50, base: 15, growth: 1.25, knee: 4, growth2: 1.8 },
+    chainShare:       { start: 0.20, per: 0.05, cap: 0.70, base: 15, growth: 1.25, knee: 5, growth2: 1.8 },
+    chainSlow:        { start: 0.05, per: 0.02, cap: 0.20, base: 12, growth: 1.2, knee: 4, growth2: 1.7 },
     // Troops
     mergePower: { start: 1.6, per: 0.1, cap: 2.4, base: 30, growth: 1.7 },
-    burstDmg:   { start: 12, per: 4, cap: 32, base: 25, growth: 1.6 },
-    sacCur:     { start: 1, per: 1, cap: 5, base: 20, growth: 1.6 },
-    poolDps:    { start: 6, per: 3, cap: 18, base: 25, growth: 1.6 },
-    stunDur:    { start: 1.0, per: 0.25, cap: 2.5, base: 25, growth: 1.6 },
-    aggroHp:    { start: 1.4, per: 0.2, cap: 2.6, base: 25, growth: 1.6 },
-    fastVuln:   { start: 0.15, per: 0.05, cap: 0.40, base: 25, growth: 1.6 },
-    bombDmg:    { start: 30, per: 10, cap: 70, base: 25, growth: 1.6 },
-  } as Record<string, { start: number; per: number; cap: number; base: number; growth: number }>,
+    burstDmg:   { start: 12, per: 6, cap: 48, base: 12, growth: 1.2, knee: 5, growth2: 1.7 },
+    sacCur:     { start: 1, per: 1, cap: 5, base: 10, growth: 1.2, knee: 4, growth2: 1.7 },
+    poolDps:    { start: 6, per: 4, cap: 28, base: 12, growth: 1.2, knee: 5, growth2: 1.7 },
+    stunDur:    { start: 1.0, per: 0.25, cap: 2.5, base: 12, growth: 1.2, knee: 4, growth2: 1.7 },
+    aggroHp:    { start: 1.4, per: 0.2, cap: 2.6, base: 12, growth: 1.2, knee: 4, growth2: 1.7 },
+    fastVuln:   { start: 0.15, per: 0.05, cap: 0.40, base: 12, growth: 1.2, knee: 4, growth2: 1.7 },
+    bombDmg:    { start: 30, per: 10, cap: 110, base: 12, growth: 1.2, knee: 5, growth2: 1.7 },
+  } as Record<string, { start: number; per: number; cap: number; base: number; growth: number; knee?: number; growth2?: number }>,
 
   slots: {
     projDmg: 6,
@@ -122,7 +127,7 @@ export const CONFIG = {
     matchAmpMult: 1.6, // "matching numbers more effective" extra factor
     plusOneDoubleChance: 0.5, // 1-5 branch: chance the +1 projectile upgrade hits twice
     streakPerAnswer: 0.05, // streak booster: +5% slot dmg per consecutive correct
-    dotDurSec: 4, // base (short) DoT stack duration
+    dotDurSec: 5, // base (short) DoT stack duration
     cashJackpotProfitMult: true, // cash jackpots multiply the currency too
     ricoRange: 95, // small maximum bounce range
     ricoDmgGrowth: 0.3, // +30% damage per successive bounce (global ricochet rule)
@@ -147,7 +152,7 @@ export const CONFIG = {
       growPerTroop: 15, // size gained per friendly troop crushed
       grindRate: 12, // size/HP both boulders lose per second in a standoff
     },
-    aoe: { dmg: 4, fireInterval: 1.6, ringRadius: 80, ringVisualSec: 0.35 }, // ring pulse: hits ALL enemies in radius; smaller reach & damage than proj
+    aoe: { dmg: 5, fireInterval: 1.6, ringRadius: 80, ringVisualSec: 0.35 }, // ring pulse: hits ALL enemies in radius; smaller reach & damage than proj
     healer: { radius: 115 }, // healPerSec now in nodeShop (healRate)
     healMarkDurSec: 3, // troop hits in radius mark enemies
     // healMarkCritMult / healArmor / chain.shareFrac / chainSlowPerStack now in
@@ -161,7 +166,7 @@ export const CONFIG = {
   troops: {
     basic: { hp: 45, dmg: 7, atkInterval: 0.8, speed: 55, cost: 8 }, // basic spend-to-spawn price
     health: { hp: 170, dmg: 6, atkInterval: 1.0, speed: 45, cost: 15 },
-    fast: { hp: 26, dmg: 5, atkInterval: 0.55, speed: 140, cost: 12 },
+    fast: { hp: 26, dmg: 6, atkInterval: 0.55, speed: 140, cost: 12 },
     barracks: {
       cadenceStart: 5, // troops spawn every Nth correct answer
       cadenceMin: 1,
@@ -229,6 +234,7 @@ export const CONFIG = {
     payPerMinute: 1.2,
     levelBonusPerLevel: 0.3, // payout *= 1 + this * (level-1)
     upgrades: {
+      metaProfit: { base: 25, growth: 1.65, per: 0.2, max: 12 }, // compounding ×1.2 ALL currency income per tier (tier 4 ≈ ×2.1, tier 8 ≈ ×4.3, tier 12 ≈ ×8.9)
       towerDmg: { base: 20, growth: 1.6, per: 0.1, max: 10 },
       troopDmg: { base: 20, growth: 1.6, per: 0.1, max: 10 },
       softenTower: { base: 15, growth: 1.7, per: 0.06, max: 5 },

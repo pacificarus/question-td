@@ -85,6 +85,21 @@ export function render(g: Game, ctx: CanvasRenderingContext2D): void {
     }
   }
 
+  // Share-network link lines: connect every pair of placed Share towers.
+  ctx.strokeStyle = "rgba(77,163,255,0.18)";
+  ctx.setLineDash([5, 5]);
+  for (let i = 0; i < g.towers.length; i++) {
+    const a = g.towers[i];
+    if (!a || !chainHas(a, "share")) continue;
+    for (let j = i + 1; j < g.towers.length; j++) {
+      const b = g.towers[j];
+      if (!b || !chainHas(b, "share")) continue;
+      const pa = slotPos(a.slot), pb = slotPos(b.slot);
+      ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
+
   // Base
   ctx.fillStyle = g.baseHp > g.baseMaxHp * 0.3 ? "#4da3ff" : "#f87171";
   ctx.fillRect(BASE_POS.x - 20, BASE_POS.y - 14, 40, 30);

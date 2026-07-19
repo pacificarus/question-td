@@ -118,6 +118,8 @@ export interface QuestionState {
   window: number; // current cycle window
   answered: boolean; // correct answer locked in this cycle
   wrongFlash: number; // seconds remaining of failure flash
+  reveal: string; // display string for the last missed question ("" when none)
+  speedFrac: number; // 0..1 speed of the last correct answer (1 = instant), captured at submit time
 }
 
 export interface SlotReel {
@@ -133,7 +135,6 @@ export interface SlotState {
   lastJackpot: number; // match count of last spin (for UI)
   queue: number; // queued spins (respins etc.)
   plusProj: Record<string, number>; // symbol -> extra projectiles
-  specialReplaced: string[]; // numbers replaced by shop "special symbol" buys
 }
 
 export interface DraftOffer {
